@@ -1,0 +1,26 @@
+const { chromium } = require('./lib').playwright;
+const http = require('http'), fs = require('fs');
+let fails = 0; const ok = (n, c, x) => { console.log(c ? 'PASS' : 'FAIL', n, c ? '' : (x || '')); if (!c) fails++; };
+const MOCK = `{ allKeys: ['2026-10'], incomeAcctPivot: {}, incomePayeePivot: {}, groupPivot: {}, catPivot: {}, reconTxns: {}, activeCats: {}, regTxns: {}, allAccounts: [], pendingTxns: [], recovPlanPivot: {}, otherGroupPivot: {}, otherCatPivot: {}, otherActiveCats: {}, nwAccounts: [], acctTxns: {}, acctTxnsList: {}, lwAccounts: [], catAvailPivot: {}, allAccountsInfo: {} }`;
+const html = () => require('./lib').readApp().replace('function fetchYnabData(', 'function fetchYnabData_orig(').replace('</script>\n</body>', 'function fetchYnabData(k, b) { return Promise.resolve(' + MOCK + '); }\n</script>\n</body>');
+const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', 'text/html'); r.end(html()); });
+const VW = parseInt(process.env.VW || '1400', 10);
+(async () => {
+  await new Promise(r => srv.listen(8803, r));
+  const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: VW, height: 900 }, hasTouch: VW < 700, isMobile: VW < 700 }); const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+  await page.route('**/api/config*', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"rows":[]}' }));
+  await page.route('**/api/account-groups*', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.route('https://api.youneedabudget.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"budgets":[]}}' }));
+  await page.route('https://raw.githubusercontent.com/**', r => r.abort()); await page.route('https://cdnjs.cloudflare.com/**', r => r.abort());
+  await page.addInitScript(() => { if (!sessionStorage.getItem('s')) { localStorage.setItem('ynab-api-key', 'tok'); localStorage.setItem('tax-bonus-basis', 'off'); localStorage.setItem('ynab-budget-id', 'bbbbbbbb-1111-2222-3333-444444444444'); sessionStorage.setItem('s', '1'); } });
+  await page.goto('http://localhost:8803/'); await page.waitForTimeout(900);
+  await page.goto('http://localhost:8803/'); await page.waitForTimeout(900);
+  await page.evaluate(() => switchTab('taxes')); await page.waitForTimeout(500);
+  await page.evaluate(() => { taxDoc = taxNewDoc(); for (let i = 0; i < 12; i++) taxDoc.m.wages[i] = '10000'; taxRerender(); });
+  const r = await page.evaluate(() => ({ month: [...document.querySelectorAll('#tax-month-table tr.tax-sub td')].map(t => getComputedStyle(t).fontStyle), side: [...document.querySelectorAll('.tax-side-table tr.tax-sub td')].map(t => getComputedStyle(t).fontStyle), weight: getComputedStyle(document.querySelector('#tax-month-table tr.tax-sub td')).fontWeight }));
+  ok('subtotal rows in the monthly table are not italic', r.month.length > 20 && r.month.every(x => x === 'normal'), JSON.stringify(r.month.slice(0, 3)));
+  ok('nor in the Deductions / Credits tables', r.side.length > 0 && r.side.every(x => x === 'normal'), JSON.stringify(r.side));
+  ok('they are still semi-bold on the tinted background', r.weight === '600');
+  ok('no page errors', errs.length === 0, errs.join('|'));
+  console.log(fails ? fails + ' FAILED' : 'ALL PASS'); await b.close(); srv.close(); process.exit(fails ? 1 : 0);
+})();

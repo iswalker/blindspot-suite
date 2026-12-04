@@ -1,0 +1,88 @@
+const { chromium } = require('./lib').playwright;
+const http = require('http'), fs = require('fs');
+let fails = 0; const ok = (n, c, x) => { console.log(c ? 'PASS' : 'FAIL', n, c ? '' : (x || '')); if (!c) fails++; };
+const MOCK = `{ allKeys: ['2026-10'], incomeAcctPivot: {}, incomePayeePivot: {}, groupPivot: {}, catPivot: {}, reconTxns: {}, activeCats: {}, regTxns: {}, allAccounts: [], pendingTxns: [], recovPlanPivot: {}, otherGroupPivot: {}, otherCatPivot: {}, otherActiveCats: {}, nwAccounts: [], acctTxns: {}, acctTxnsList: {}, lwAccounts: [], catAvailPivot: {}, allAccountsInfo: {} }`;
+const html = () => require('./lib').readApp().replace('function fetchYnabData(', 'function fetchYnabData_orig(').replace('</script>\n</body>', 'function fetchYnabData(k, b) { return Promise.resolve(' + MOCK + '); }\n</script>\n</body>');
+const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', 'text/html'); r.end(html()); });
+const VW = parseInt(process.env.VW || '1400', 10);
+(async () => {
+  await new Promise(r => srv.listen(8812, r));
+  const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: VW, height: 900 }, hasTouch: VW < 700, isMobile: VW < 700 }); const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+  await page.route('**/api/config*', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"rows":[]}' }));
+  await page.route('**/api/account-groups*', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.route('https://api.youneedabudget.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"budgets":[]}}' }));
+  await page.route('https://raw.githubusercontent.com/**', r => r.abort()); await page.route('https://cdnjs.cloudflare.com/**', r => r.abort());
+  await page.addInitScript(() => { if (!sessionStorage.getItem('s')) { localStorage.setItem('ynab-api-key', 'tok'); localStorage.setItem('tax-bonus-basis', 'off'); localStorage.setItem('tax-show-statemisc', '1'); localStorage.setItem('tax-show-medical', '1'); localStorage.setItem('ynab-budget-id', 'bbbbbbbb-1111-2222-3333-444444444444'); sessionStorage.setItem('s', '1'); } });
+  await page.goto('http://localhost:8812/'); await page.waitForTimeout(900);
+  await page.goto('http://localhost:8812/'); await page.waitForTimeout(900);
+  await page.evaluate(() => switchTab('taxes')); await page.waitForTimeout(500);
+  const near = (x, y, e) => Math.abs(x - y) < (e || 0.01);
+  const run = (o, st, wh) => page.evaluate(([o, st, wh]) => {
+    taxDoc = taxNewDoc(); taxDoc.state = st || 'DE'; taxDoc.dependents = '0';
+    for (let i = 0; i < 12; i++) taxDoc.m.wages[i] = '10000';
+    Object.keys(o).forEach(k => o[k].forEach((v, i) => taxDoc.m[k][i] = v === null ? '' : String(v)));
+    if (wh) for (let i = 0; i < 12; i++) taxDoc.w.state[i] = String(wh);
+    taxRerender();
+    const c = taxCompute(taxDoc); return { f: c.fed, st: c.st, sc: c.sc, saltRaw: c.fed.saltRaw, salt: c.fed.salt, itemized: c.fed.itemized, stDue: c.A.stDue, stTaxA: c.A.stTax };
+  }, [o, st, wh]);
+  const row = label => page.evaluate(label => { const tr = [...document.querySelectorAll('#tax-month-table tbody tr')].find(t => [...t.cells[0].childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim().startsWith(label)); if (!tr) return null; const an = tr.cells[2]; return { label: [...tr.cells[0].childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim(), chip: (tr.cells[1].querySelector('.tax-bchip') || {}).textContent || '', badge: (tr.cells[0].querySelector('.tax-badge') || {}).textContent || '', note: (tr.cells[0].querySelector('.tax-label-note') || {}).textContent || '', annInput: !!an.querySelector('input'), struck: (an.querySelector('.tax-struck') || {}).textContent || '', text: an.textContent.replace('?', '').replace(/\s+/g, ' ').trim(), check: !!an.querySelector('.tax-check'), cmp: ((tr.querySelector('.tax-compare') || {}).textContent || '').trim(), inputs: tr.querySelectorAll('input.tax-cell').length }; }, label);
+  // 1) Medical and Misc. work like Giving
+  let r = await run({ medical: [null, null, 12000], misc: [null, null, 5000] });
+  let m = await row('Non-HSA Medical'), x = await row('Misc.');
+  ok('Non-HSA Medical: the Est. Annual is the sum struck through ($12,000), then the figure that counts federally ($3,000 = over the $9,000 floor)', !m.annInput && m.struck === '$12,000' && /\$12,000 \$3,000$/.test(m.text) && near(r.f.medical, 3000), JSON.stringify([m, r.f.medical]));
+  ok('Misc.: struck $5,000, then $2,600 (over the $2,400 floor)', !x.annInput && x.struck === '$5,000' && /\$5,000 \$2,600$/.test(x.text) && near(r.st.misc, 2600), JSON.stringify([x, r.st.misc]));
+  const tipMed = await page.evaluate(() => { const e = [...document.querySelectorAll('#tax-month-table tbody tr')].find(t => /Non-HSA Medical/.test(t.cells[0].textContent)).cells[2].querySelector('.tax-help'); return taxHelpMap[e.getAttribute('data-help')]; });
+  ok('the (?) on medical gives the federal and Delaware counts ($3,000 and $0 over its 10% floor)', /Federal counts \$3,000 of the \$12,000/.test(tipMed) && /Delaware counts \$0/.test(tipMed), tipMed);
+  r = await run({ medical: [null, null, 500], misc: [null, null, 1000] }); m = await row('Non-HSA Medical'); x = await row('Misc.');
+  ok('under the floors nothing counts: struck then $0', /\$500 \$0$/.test(m.text) && m.struck === '$500' && /\$1,000 \$0$/.test(x.text), JSON.stringify([m.text, x.text]));
+  r = await run({}); m = await row('Non-HSA Medical'); x = await row('Misc.');
+  ok('nothing entered: just $0', m.struck === '' && m.text === '$0' && x.text === '$0');
+  r = await run({ medical: [null, null, 20000] }); m = await row('Non-HSA Medical');
+  ok('over both floors: struck 20,000 then the federal 11,000 (state counts less: 8,000)', m.struck === '$20,000' && /\$20,000 \$11,000$/.test(m.text) && near(r.st.medical, 8000), JSON.stringify([m.text, r.st.medical]));
+  // 2) Annual / 12 tags on the totals
+  let ft = await row('Federal Deductions Total'), st = await row('Delaware Deductions Total');
+  ok('both Deductions Total rows carry the Annual ÷ 12 basis', ft.chip === 'Annual ÷ 12' && st.chip === 'Annual ÷ 12', JSON.stringify([ft.chip, st.chip]));
+  // 3) simplified summary
+  r = await run({ mortgage: Array(12).fill(3000) }); ft = await row('Federal Deductions Total'); st = await row('Delaware Deductions Total');
+  ok('summary: "✓ $x" in Est. Annual and only "vs. $32,200 standard" in the months (federal) / "vs. $6,500 standard" (Delaware)', ft.check && /^\u2713 \$\d[\d,]+$/.test(ft.text) && ft.cmp === 'vs. $32,200 standard' && st.cmp === 'vs. $6,500 standard' && st.check, JSON.stringify([ft, st]));
+  r = await run({ mortgage: Array(12).fill(1000) }); ft = await row('Federal Deductions Total');
+  ok('when the standard deduction wins it is the total and the months show what it beat: "✓ $32,200 | vs. $12,000 itemized"', ft.text === '\u2713 $32,200' && ft.check && /^vs\. \$[\d,]+ itemized$/.test(ft.cmp), JSON.stringify(ft));
+  // 5) annotation instead of the Federal tag
+  r = await run({ mortgage: Array(12).fill(3000) }, 'DE', 400);
+  ft = await row('Federal Deductions Total');
+  const sw = await row('State Withholdings');
+  ok('State Withholdings has no subtext when withholding was entered (its figure matches Paystub State Withheld)', sw.note === '', JSON.stringify(sw));
+  ok('the Federal Deductions Total has no Federal tag and no subtext any more; a State Withholdings row carries the figure', ft.badge === '' && ft.note === '' && sw && sw.badge === 'Federal' && r.f.stateTax > 4000, JSON.stringify([ft.badge, ft.note, sw, r.f.stateTax]));
+  r = await run({ mortgage: Array(12).fill(3000) }, 'DE'); ft = await row('Federal Deductions Total');
+  ok('with no state withholding entered State Withholdings says it is the State Income Tax Due standing in, as an estimate', (await row('State Withholdings')).note === 'estimated State Income Tax Due (none entered)', JSON.stringify(await row('State Withholdings')));
+  r = await run({ mortgage: Array(12).fill(3000) }, 'TX'); ft = await row('Federal Deductions Total');
+  ok('a state with no income tax: no State Withholdings row and no note', ft.note === '' && (await row('State Withholdings')) === null);
+  st = await row('Texas Deductions Total');
+  ok('...and no state total row', st === null);
+  // 4) taxes paid to other states
+  await run({});
+  const names = await page.evaluate(() => [...document.querySelectorAll('#tax-month-table tbody tr')].map(tr => [...tr.cells[0].childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()));
+  const at = x => names.indexOf(x), miscAt = names.findIndex(x => /^Misc\. Over/.test(x));
+  ok('Taxes Paid to Other States, then State Withholdings, sit right below the Delaware Deductions Total (which follows Misc.), and the Federal Deductions Total follows them', miscAt > 0 && at('Delaware Deductions Total') === miscAt + 1 && at('Taxes Paid to Other States') === at('Delaware Deductions Total') + 1 && at('State Withholdings') === at('Delaware Deductions Total') + 2 && at('Federal Deductions Total') === at('Delaware Deductions Total') + 3, names.join('|'));
+  ok('both new positions carry a + operator', await page.evaluate(() => ['Taxes Paid to Other States', 'State Withholdings'].every(n => { const tr = [...document.querySelectorAll('#tax-month-table tbody tr')].find(t => [...t.cells[0].childNodes].filter(x => x.nodeType === 3).map(x => x.textContent).join('').trim() === n); return tr && tr.cells[0].querySelector('.tax-op').textContent === '+'; })));
+  let o = await row('Taxes Paid to Other States');
+  ok('it takes a monthly entry, locked annual, Annual ÷ 12 basis, Both tag', o.inputs === 12 && !o.annInput && o.chip === 'Annual ÷ 12' && o.badge === 'Both', JSON.stringify(o));
+  const base = await run({ mortgage: Array(12).fill(1000), property: [null, null, null, null, null, null, 4000] }, 'TX');
+  const withOther = await run({ mortgage: Array(12).fill(1000), property: [null, null, null, null, null, null, 4000], otherState: [null, null, 1500, null, null, 1500] }, 'TX');
+  ok('federally it joins the SALT total (state tax + property + other states, under the cap): +3,000', near(withOther.saltRaw - base.saltRaw, 3000) && near(withOther.f.otherState, 3000), JSON.stringify([base.saltRaw, withOther.saltRaw]));
+  const de = await run({ mortgage: Array(12).fill(1000), otherState: [null, null, 1500, null, null, 1500] });
+  ok('and it is a Delaware credit against the state tax (State Credits include it)', near(de.sc.other, 3000) && near(de.sc.total, de.sc.personal + 3000), JSON.stringify(de.sc));
+  const cred = await page.evaluate(() => { const tr = [...document.querySelectorAll('#tax-cred-table tr')].find(t => /Other State/.test(t.cells[0].textContent)); return { input: !!tr.querySelector('input'), amount: tr.cells[2].textContent.trim() }; });
+  ok('the Credits table shows it read-only now (entered under Deductions)', !cred.input && cred.amount === '$3,000', JSON.stringify(cred));
+  const capCase = await run({ otherState: Array(12).fill(5000), property: Array(12).fill(5000) });
+  ok('the SALT cap still applies to the total', capCase.salt <= capCase.f.saltCap + 0.01 && capCase.saltRaw > capCase.f.saltCap, JSON.stringify([capCase.salt, capCase.f.saltCap, capCase.saltRaw]));
+  const tx = await run({ otherState: Array(12).fill(500) }, 'TX'); o = await row('Taxes Paid to Other States');
+  ok('a no-income-tax state can still enter it (it counts toward federal SALT); tag says Federal', o && o.badge === 'Federal' && near(tx.f.otherState, 6000), JSON.stringify([o && o.badge, tx.f.otherState]));
+  const mig = await page.evaluate(() => { const d = taxNormalize({ v: 1, d: { stateOther: '1200' }, m: { wages: Array(12).fill('5000') } }); return { m: d.m.otherState, old: 'stateOther' in d.d }; });
+  ok('a saved yearly Other State figure is spread over the months (1,200 -> 100 each)', mig.m.every(v => v === '100') && !mig.old, JSON.stringify(mig));
+  await run({ medical: [null, null, 20000], mortgage: Array(12).fill(3000), otherState: [null, null, 1500] }, 'DE', 400);
+  await page.evaluate(() => { const r = [...document.querySelectorAll('#tax-month-table tbody tr')].find(t => /Deductions$/.test(t.cells[0].textContent)); r.scrollIntoView({ block: 'start' }); window.scrollBy(0, -20); }); await page.waitForTimeout(300);
+  await page.screenshot({ path: require('./lib').shot('tax_deduct3.png'), clip: { x: 0, y: 0, width: 1400, height: 560 } });
+  ok('no page errors', errs.length === 0, errs.join('|'));
+  console.log(fails ? fails + ' FAILED' : 'ALL PASS'); await b.close(); srv.close(); process.exit(fails ? 1 : 0);
+})();

@@ -1,0 +1,37 @@
+const { chromium } = require('./lib').playwright;
+const http = require('http'), fs = require('fs');
+let fails = 0; const ok = (n, c, x) => { console.log(c ? 'PASS' : 'FAIL', n, c ? '' : (x || '')); if (!c) fails++; };
+const MOCK = `{ allKeys: ['2026-10'], incomeAcctPivot: {}, incomePayeePivot: {}, groupPivot: {}, catPivot: {}, reconTxns: {}, activeCats: {}, regTxns: {}, allAccounts: [], pendingTxns: [], recovPlanPivot: {}, otherGroupPivot: {}, otherCatPivot: {}, otherActiveCats: {}, nwAccounts: [], acctTxns: {}, acctTxnsList: {}, lwAccounts: [], catAvailPivot: {}, allAccountsInfo: {} }`;
+const html = () => require('./lib').readApp().replace('function fetchYnabData(', 'function fetchYnabData_orig(').replace('</script>\n</body>', 'function fetchYnabData(k, b) { return Promise.resolve(' + MOCK + '); }\n</script>\n</body>');
+const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', 'text/html'); r.end(html()); });
+const VW = parseInt(process.env.VW || '1400', 10);
+(async () => {
+  await new Promise(r => srv.listen(8858, r));
+  const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: VW, height: 900 }, hasTouch: VW < 700, isMobile: VW < 700 }); const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+  await page.route('**/api/config*', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"rows":[]}' }));
+  await page.route('**/api/account-groups*', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await page.route('https://api.youneedabudget.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"budgets":[]}}' }));
+  await page.route('https://raw.githubusercontent.com/**', r => r.abort()); await page.route('https://cdnjs.cloudflare.com/**', r => r.abort());
+  await page.addInitScript(() => { if (!sessionStorage.getItem('s')) { localStorage.setItem('ynab-api-key', 'tok'); localStorage.setItem('ynab-budget-id', 'bbbbbbbb-1111-2222-3333-444444444444'); sessionStorage.setItem('s', '1'); } });
+  await page.goto('http://localhost:8858/'); await page.waitForTimeout(900);
+  await page.goto('http://localhost:8858/'); await page.waitForTimeout(900);
+  await page.evaluate(() => switchTab('runway')); await page.waitForTimeout(600);
+  await page.evaluate(() => { const sp = document.createElement('div'); sp.id = 'test-spacer'; sp.style.height = '3000px'; document.getElementById('runway-body').appendChild(sp); });
+  const rect = () => page.evaluate(() => { const r = document.getElementById('runway-edit-btn').getBoundingClientRect(), p = document.getElementById('runway-panel').getBoundingClientRect(); return { top: Math.round(r.top), right: Math.round(window.innerWidth - r.right), panelRight: Math.round(window.innerWidth - p.right), w: Math.round(r.width), vis: r.width > 0 && r.height > 0, scrollY: Math.round(window.scrollY) }; });
+  await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(150);
+  const top0 = await rect();
+  await page.evaluate(() => window.scrollTo(0, 1500)); await page.waitForTimeout(250);
+  const mid = await rect();
+  await page.evaluate(() => window.scrollTo(0, 2800)); await page.waitForTimeout(250);
+  const deep = await rect();
+  ok('at the top the pencil is in its usual spot: top right of the Runway header', top0.vis && top0.top < 140 && Math.abs(top0.right - top0.panelRight) <= 4, JSON.stringify(top0));
+  ok('scrolled well down the page, the pencil floats at the top right of the screen (still visible, 10px from the top)', mid.scrollY > 1000 && mid.vis && mid.top >= 0 && mid.top <= 14 && Math.abs(mid.right - top0.right) <= 2, JSON.stringify(mid));
+  ok('and it stays there all the way down', deep.vis && deep.top >= 0 && deep.top <= 14, JSON.stringify(deep));
+  // it can be clicked from down there (nothing sits on top of it), and so can the discard button while editing
+  await page.evaluate(() => window.scrollTo(0, 1500)); await page.waitForTimeout(150);
+  const hit = await page.evaluate(() => { document.getElementById('runway-edit-cancel').style.display = ''; const hitOf = id => { const r = document.getElementById(id).getBoundingClientRect(), el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!el && !!el.closest('#' + id); }; const out = { pencil: hitOf('runway-edit-btn'), cancel: hitOf('runway-edit-cancel'), cancelTop: Math.round(document.getElementById('runway-edit-cancel').getBoundingClientRect().top) }; document.getElementById('runway-edit-cancel').style.display = 'none'; return out; });
+  ok('the floating pencil and the discard (x) button are on top of the page content and clickable from down the page', hit.pencil && hit.cancel && hit.cancelTop >= 0 && hit.cancelTop <= 14, JSON.stringify(hit));
+  ok('the controls are not inside the header any more (no layout gap): the tagline still has the full width minus its spacer', await page.evaluate(() => !document.querySelector('#runway-panel .panel-hdr #runway-hdr-right') && !!document.querySelector('#runway-panel > #runway-float #runway-hdr-right')));
+  ok('no page errors', errs.length === 0, errs.join('|'));
+  console.log(fails ? fails + ' FAILED' : 'ALL PASS'); await b.close(); srv.close();
+})();

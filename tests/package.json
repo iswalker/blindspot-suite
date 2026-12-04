@@ -1,0 +1,7 @@
+{
+  "name": "blindspot-suite-tests",
+  "private": true,
+  "description": "Browser tests for the dashboard (index.html), run against the page with YNAB and the config database mocked.",
+  "scripts": { "test": "node run.js" },
+  "devDependencies": { "playwright": "^1.40.0" }
+}
