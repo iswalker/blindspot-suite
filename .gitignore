@@ -6,3 +6,6 @@ Code.gs
 
 # Local secrets (YNAB API key for debugging)
 .env*
+
+# Test dependencies
+tests/node_modules/
