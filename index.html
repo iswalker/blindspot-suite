@@ -3063,25 +3063,34 @@ html.rw-tab-active #tab-row { z-index: 30; }
 // ============================================================
 // CONSTANTS
 // ============================================================
-var EXPENSE_GROUPS = [
-  'Daily Flow', 'Health', 'Flexible Living', 'Timed Repairs',
-  'Giving & Growth', 'Base Operations', 'Business',
-  'Margin Reinvestment', 'Non-Liquid Savings', 'Taxes', 'Leverage', 'Interest & Fees'
+// Where each YNAB category group sits on the Cash Flow tab. Every group belongs to one section, named for the row that introduces it:
+//   dist      Distribution: taken off Total Income first (-> Remaining Income)
+//   base      Base Operations (-> Actionable Income)
+//   decided   Decided Expenses (with Uncategorized, makes up Total Expenses)
+//   gross     under Gross Margin: taken off it to reach Net Margin (Reinvestment and Giving, by default)
+//   net       under Net Margin: taken off it to reach Net Liquid (Non-Liquid Savings, by default)
+//   liquid    under Net Liquid: shown for reference, feeds no total (Deployable Cash Pools, by default)
+//   untracked shown at the bottom and never subtracted (every group nobody has placed)
+// The built-in placements below are only defaults: the user's own choices (Type = Category Group, Metric = "<section> Group",
+// Text = the group's name) replace them, in the "Manage Tags & Account Usage" popover.
+var CF_SECTIONS = [
+  { key: 'dist', label: 'Distribution' }, { key: 'base', label: 'Base Operations' }, { key: 'decided', label: 'Decided Expenses' },
+  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Net Margin' }, { key: 'liquid', label: 'Net Liquid' },
+  { key: 'untracked', label: 'Untracked' }
 ];
-// Groups shown together under the "Distribution" section and deducted from income before
-// Expense, same as the single "Distribution" group these three replaced.
-var DIST_GROUPS = ['Taxes', 'Leverage', 'Interest & Fees'];
-// Extra YNAB category groups the user assigns to a Cash Flow section in the "Manage Tags & Account Usage"
-// popover (Type = Category Group, Metric = "Decided Expenses Group" / "Distribution Group", Text = the group's
-// name). They are appended AFTER the built-in groups, so every index-addressed lookup into EXPENSE_GROUPS keeps
-// pointing at the same group; applyGroupSections() puts both lists back to the built-in set first, then re-adds them.
-var EXPENSE_GROUPS_BASE_LEN = EXPENSE_GROUPS.length;
-var DIST_GROUPS_BASE_LEN = DIST_GROUPS.length;
-var CF_SECTION_METRICS = { decided: 'Decided Expenses Group', dist: 'Distribution Group' };
+var CF_SECTION_METRICS = {};
+CF_SECTIONS.forEach(function(x) { CF_SECTION_METRICS[x.key] = x.label + ' Group'; });
 function cfSectionOf(metric) {
   var m = String(metric || '').trim().toLowerCase();
-  return m === CF_SECTION_METRICS.decided.toLowerCase() ? 'decided' : m === CF_SECTION_METRICS.dist.toLowerCase() ? 'dist' : '';
+  for (var i = 0; i < CF_SECTIONS.length; i++) if (CF_SECTION_METRICS[CF_SECTIONS[i].key].toLowerCase() === m) return CF_SECTIONS[i].key;
+  return '';
 }
+function cfSectionLabel(key) { for (var i = 0; i < CF_SECTIONS.length; i++) if (CF_SECTIONS[i].key === key) return CF_SECTIONS[i].label; return key; }
+// EXPENSE_GROUPS: every group Cash Flow tracks (all sections above except liquid and untracked), rebuilt in place by
+// applyGroupSections(). DIST_GROUPS is its Distribution part. CF_SECTION_GROUPS has all of them by section.
+var EXPENSE_GROUPS = [];
+var DIST_GROUPS = [];
+var CF_SECTION_GROUPS = { dist: [], base: [], decided: [], gross: [], net: [], liquid: [], untracked: [] };
 // Inlined (not loaded from Question.svg, the source asset) so its color follows `currentColor`
 // -- used by the Tithe check icon when that month falls short of the 10% threshold.
 var TITHE_QUESTION_SVG = '<svg viewBox="0 0 1200 1200" width="20" height="20" fill="currentColor" style="vertical-align:-4px"><path d="m1080 600c0-265.22-214.78-480-480-480s-480 214.78-480 480 214.78 480 480 480 480-214.78 480-480zm-480 296.39c-24 0-44.391-20.391-44.391-44.391 0-25.219 20.391-44.391 44.391-44.391s44.391 20.391 44.391 44.391-20.391 44.391-44.391 44.391zm72-302.39c-25.219 12-40.781 39.609-40.781 70.781v68.391c0 16.781-13.219 30-30 30s-30-14.391-30-30v-68.391c0-54 30-103.22 75.609-126 48-22.781 72-74.391 58.781-127.22-9.6094-36-38.391-66-74.391-74.391-33.609-9.6094-68.391-2.3906-94.781 18-28.828 21.609-44.438 52.828-44.438 86.438 0 16.781-13.219 30-30 30s-30-13.219-30-30c0-52.781 24-100.78 66-133.22 42-32.391 94.781-42 147.61-28.781 57.609 14.391 103.22 61.219 118.78 118.78 19.219 79.219-18 160.82-92.391 195.61z"/></svg>';
@@ -3089,18 +3098,13 @@ var EXCLUDE_GROUPS = {
   'Tracking': 1, 'Zzz. Archive': 1, 'Inflow': 1, 'Hidden Categories': 1
 };
 var EXCLUDE_CAT_NAMES = {'Large Bills Liquidity   [Financial]$': true};
-// Rendered directly beneath Net Liquid rather than in the Other section, and omitted from the
-// reconciliation breakout since it is visible in its own right.
+// By default this one group sits under Net Liquid (rather than in Untracked), and is left out of the reconciliation
+// breakout's per-group lines since it is visible in its own right.
 var CF_POST_NET_LIQUID_GROUP = 'Deployable Cash Pools';
 
-// The "Reinvestment" row's underlying category group is Config-driven (Metric =
-// "Reinvestment", value in the Text/ID column) rather than hardcoded, so it can be
-// repointed at a differently-named YNAB group without a code change. MARGIN_GRP_IDX is the
-// group's fixed structural position in EXPENSE_GROUPS, captured once before any override is
-// ever applied; applyMarginGroupOverride() patches that slot in place each render so every
-// lookup keyed by group index (toggleGroup, getTxns, getPaneTitle, click handlers) picks up
-// the configured name automatically.
-var MARGIN_GRP_IDX = EXPENSE_GROUPS.indexOf('Margin Reinvestment');
+// The "Reinvestment" row's underlying category group is Config-driven (Metric = "Reinvestment", value in the Text/ID column)
+// rather than hardcoded, so it can be repointed at a differently-named YNAB group without a code change; it starts out
+// under Gross Margin, and is labelled "Reinvestment" wherever it is shown.
 function resolveMarginGroupName() {
   for (var i = 0; i < (state.catConfig || []).length; i++) {
     var c = state.catConfig[i];
@@ -3108,17 +3112,10 @@ function resolveMarginGroupName() {
   }
   return 'Margin Reinvestment';
 }
-function applyMarginGroupOverride() {
-  var name = resolveMarginGroupName();
-  if (MARGIN_GRP_IDX !== -1) EXPENSE_GROUPS[MARGIN_GRP_IDX] = name;
-  return name;
-}
+function applyMarginGroupOverride() { return resolveMarginGroupName(); }
 
-// Same pattern as Reinvestment above, for the "Giving" row (Config Metric = "Giving").
-// Defaults to the literal "Giving & Growth" group -- the row's own label changed to "Giving",
-// but that is a display change only; the underlying group it reads from is unaffected unless
-// a Config row repoints it.
-var GIVING_GRP_IDX = EXPENSE_GROUPS.indexOf('Giving & Growth');
+// Same for the "Giving" row (Config Metric = "Giving"). Defaults to the literal "Giving & Growth" group; the row's label
+// is a display change only, so the group it reads from is unaffected unless a Config row repoints it.
 function resolveGivingGroupName() {
   for (var i = 0; i < (state.catConfig || []).length; i++) {
     var c = state.catConfig[i];
@@ -3126,21 +3123,46 @@ function resolveGivingGroupName() {
   }
   return 'Giving & Growth';
 }
-function applyGivingGroupOverride() {
-  var name = resolveGivingGroupName();
-  if (GIVING_GRP_IDX !== -1) EXPENSE_GROUPS[GIVING_GRP_IDX] = name;
-  return name;
-}
+function applyGivingGroupOverride() { return resolveGivingGroupName(); }
+function cfGroupLabel(g) { return g === resolveMarginGroupName() ? 'Reinvestment' : g === resolveGivingGroupName() ? 'Giving' : g; }
 
-function applyGroupSections() {
-  EXPENSE_GROUPS.length = EXPENSE_GROUPS_BASE_LEN;
-  DIST_GROUPS.length = DIST_GROUPS_BASE_LEN;
+// The built-in placements, in the order they are listed within a section.
+function cfDefaultPlacements() {
+  return [['Taxes', 'dist'], ['Leverage', 'dist'], ['Interest & Fees', 'dist'], ['Base Operations', 'base'],
+    ['Daily Flow', 'decided'], ['Health', 'decided'], ['Flexible Living', 'decided'], ['Timed Repairs', 'decided'], ['Business', 'decided'],
+    [resolveMarginGroupName(), 'gross'], [resolveGivingGroupName(), 'gross'], ['Non-Liquid Savings', 'net'], [CF_POST_NET_LIQUID_GROUP, 'liquid']];
+}
+function cfDefaultSection(g) {
+  var d = cfDefaultPlacements();
+  for (var i = 0; i < d.length; i++) if (d[i][0] === g) return d[i][1];
+  return 'untracked';
+}
+// The user's own placements (config rows), in the order they were made.
+function cfConfiguredPlacements() {
+  var out = [];
   (state.catConfig || []).forEach(function(c) {
-    var sec = c.type === 'Category Group' ? cfSectionOf(c.usedFor) : '', g = String(c.id || '').trim();
-    if (!sec || !g || EXCLUDE_GROUPS[g] || g === CF_POST_NET_LIQUID_GROUP || EXPENSE_GROUPS.indexOf(g) !== -1) return;
-    EXPENSE_GROUPS.push(g);
-    if (sec === 'dist') DIST_GROUPS.push(g);
+    var key = c.type === 'Category Group' ? cfSectionOf(c.usedFor) : '', g = String(c.id || '').trim();
+    if (key && g) out.push([g, key]);
   });
+  return out;
+}
+// Rebuilds the section lists (and EXPENSE_GROUPS / DIST_GROUPS, in place) from the defaults and the user's placements.
+// Must run before data is split by group and before each render, so both see the same groups.
+function applyGroupSections() {
+  var lists = {}, seen = {}, chosen = {};
+  CF_SECTIONS.forEach(function(x) { lists[x.key] = []; });
+  cfConfiguredPlacements().forEach(function(pl) { if (!(pl[0] in chosen)) chosen[pl[0]] = pl[1]; });
+  function place(g, key) {
+    if (!g || seen[g] || EXCLUDE_GROUPS[g]) return;
+    seen[g] = true; lists[key].push(g);
+  }
+  cfDefaultPlacements().forEach(function(pl) { place(pl[0], chosen[pl[0]] || pl[1]); });
+  Object.keys(chosen).forEach(function(g) { place(g, chosen[g]); });
+  CF_SECTION_GROUPS = lists;
+  EXPENSE_GROUPS.length = 0;
+  ['dist', 'base', 'decided', 'gross', 'net'].forEach(function(k) { lists[k].forEach(function(g) { EXPENSE_GROUPS.push(g); }); });
+  DIST_GROUPS.length = 0;
+  lists.dist.forEach(function(g) { DIST_GROUPS.push(g); });
 }
 
 // "Tithe" config row (Metric = "Tithe", category ID in the Text/ID column) drives the Total
@@ -3264,6 +3286,7 @@ var state = {
   acctSummaryOpen:      parseJsonLS('acct-summary-open') || {},
   runwayFactors:        parseJsonLS('sel-runway-factors') || {}
 };
+applyGroupSections();
 state.lwIncludePipeline = state.lwPipelineMode !== '';
 
 // ============================================================
@@ -4159,7 +4182,7 @@ function fetchYnabData(apiKey, budgetId) {
   // { grpKey: { monthKey: { acctId: [txn] } } }
   var reconTxnsByAcct  = {};
   // Untracked groups never reach regTxns, and reconTxns is pruned to liquid accounts, so the
-  // Other section needs its own unpruned index: { grp: { cat: { monthKey: [txn] } } }
+  // Untracked section needs its own unpruned index: { grp: { cat: { monthKey: [txn] } } }
   var otherCatTxns     = {};
   // Every category's transactions, regardless of its group (unlike regTxns, which only covers
   // EXPENSE_GROUPS) -- backs single-category features like the Tithe check that must resolve
@@ -5436,10 +5459,16 @@ function renderTable(opts) {
   var remainVals   = keys.map(function(_, idx) { return incomeVals[idx] - distVals[idx]; });
   var avgRemain    = mean(remainVals);
 
-  var baseOpsGrpIdx  = EXPENSE_GROUPS.indexOf('Base Operations');
-  var baseOpsVals    = gVals['Base Operations'] || keys.map(function() { return 0; });
-  var avgBaseOps     = gAvgs['Base Operations'] || 0;
-  var baseOpsCats    = (d.activeCats['Base Operations'] || []).filter(function(c) { return !EXCLUDE_CAT_NAMES[c]; });
+  var SG = CF_SECTION_GROUPS;
+  var sumGroups = function(list) {
+    return keys.map(function(_, idx) {
+      var s = 0;
+      for (var sgi = 0; sgi < list.length; sgi++) s += (gVals[list[sgi]] || [])[idx] || 0;
+      return s;
+    });
+  };
+  var baseOpsVals    = sumGroups(SG.base);
+  var avgBaseOps     = mean(baseOpsVals);
   // Uncategorised spend is treated as real outflow — it is money gone until a category proves
   // otherwise — so it reduces cash flow alongside Base Operations rather than sitting in the
   // reconciliation as an unexplained gap.
@@ -5456,37 +5485,18 @@ function renderTable(opts) {
   });
   var avgActionable  = mean(actionableVals);
 
-  var marginGrpIdx = EXPENSE_GROUPS.indexOf(marginGrpName);
-  var marginVals   = gVals[marginGrpName] || keys.map(function() { return 0; });
-  var avgMargin    = gAvgs[marginGrpName] || 0;
-  var marginCats   = (d.activeCats[marginGrpName] || []).filter(function(c) { return !EXCLUDE_CAT_NAMES[c]; });
-
-  var givingGrpIdx = EXPENSE_GROUPS.indexOf(givingGrpName);
-  var givingVals   = gVals[givingGrpName] || keys.map(function() { return 0; });
-  var avgGiving    = gAvgs[givingGrpName] || 0;
-  var givingCats   = (d.activeCats[givingGrpName] || []).filter(function(c) { return !EXCLUDE_CAT_NAMES[c]; });
-
-  var totalExpVals = keys.map(function(_, idx) {
-    var s = 0;
-    for (var ti = 0; ti < EXPENSE_GROUPS.length; ti++) {
-      if (DIST_GROUPS.indexOf(EXPENSE_GROUPS[ti]) === -1 && EXPENSE_GROUPS[ti] !== marginGrpName && EXPENSE_GROUPS[ti] !== 'Non-Liquid Savings' && EXPENSE_GROUPS[ti] !== givingGrpName) {
-        s += gVals[EXPENSE_GROUPS[ti]][idx];
-      }
-    }
-    return s + uncatVals[idx];
-  });
+  var grossVals = sumGroups(SG.gross);           // the groups under Gross Margin (Reinvestment and Giving, by default)
+  var decidedGrpVals = sumGroups(SG.decided);
+  var totalExpVals = keys.map(function(_, idx) { return baseOpsVals[idx] + decidedGrpVals[idx] + uncatVals[idx]; });
   var avgTotalExp      = mean(totalExpVals);
   var marginPctRef     = { vals: remainVals, avg: avgRemain, label: 'Remaining Income' };
   var remainMarginVals = keys.map(function(_, idx) { return remainVals[idx] - totalExpVals[idx]; });
   var avgRemainMargin  = mean(remainMarginVals);
 
-  var nlsGrpIdx = EXPENSE_GROUPS.indexOf('Non-Liquid Savings');
-  var nlsVals   = gVals['Non-Liquid Savings'] || keys.map(function() { return 0; });
-  var avgNls    = gAvgs['Non-Liquid Savings'] || 0;
-  var nlsCats   = (d.activeCats['Non-Liquid Savings'] || []).filter(function(c) { return !EXCLUDE_CAT_NAMES[c]; });
+  var nlsVals   = sumGroups(SG.net);             // the groups under Net Margin (Non-Liquid Savings, by default)
 
-  // Net Margin = Gross Margin - Reinvestment - Giving
-  var netCashFlowVals = keys.map(function(_, idx) { return remainMarginVals[idx] - marginVals[idx] - givingVals[idx]; });
+  // Net Margin = Gross Margin - the groups under Gross Margin
+  var netCashFlowVals = keys.map(function(_, idx) { return remainMarginVals[idx] - grossVals[idx]; });
   var avgNetCashFlow  = mean(netCashFlowVals);
 
   var netVals = keys.map(function(_, idx) { return netCashFlowVals[idx] - nlsVals[idx]; });
@@ -5633,40 +5643,46 @@ function renderTable(opts) {
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="sec-hdr sec-dist"><td>Distribution</td>' + emptyCells() + '</tr>';
 
-  for (var dgi = 0; dgi < DIST_GROUPS.length; dgi++) {
-    var distGrp     = DIST_GROUPS[dgi];
-    var distGrpIdx  = EXPENSE_GROUPS.indexOf(distGrp);
-    var distCats    = (d.activeCats[distGrp] || []).filter(function(c) { return !EXCLUDE_CAT_NAMES[c]; });
-    var distIsExp   = !!state.expanded[distGrp];
-    var distHasCats = distCats.length > 0;
-    var distArrow   = distHasCats
-      ? '<span class="grp-arrow" data-group="' + distGrpIdx + '">' + (distIsExp ? '&#9660;' : '&#9654;') + '</span> '
+  // One tracked group: its row, then its categories (hidden until the group is expanded).
+  //   o.pct      '% of' reference for the group row;  o.catPct(cat) the same for a category row
+  //   o.section  the section it is shown in; a group the user placed there is left out while it has no activity
+  function cfGroupBlock(grp, o) {
+    o = o || {};
+    var gi = EXPENSE_GROUPS.indexOf(grp);
+    var zeroVals = keys.map(function() { return 0; });
+    var vals = gVals[grp] || zeroVals, avg = gAvgs[grp] || 0;
+    if (allZeroish(vals) && (o.section === 'decided' || cfDefaultSection(grp) !== o.section)) return '';
+    var cats = (d.activeCats[grp] || []).filter(function(c) { return !EXCLUDE_CAT_NAMES[c]; });
+    var isExp = !!state.expanded[grp];
+    var arrow = cats.length
+      ? '<span class="grp-arrow" data-group="' + gi + '">' + (isExp ? '&#9660;' : '&#9654;') + '</span> '
       : '<span class="grp-arrow"></span> ';
+    var out = '<tr class="data-row exp-group' + (isExp ? ' grp-bordered' : '') + '" data-group="' + gi + '">';
+    out += '<td>' + arrow + cfGroupLabel(grp) + '</td>';
+    out += valCells(vals, avg, true, 'group', gi, undefined, o.pct);
+    out += '</tr>';
+    var items = cats.map(function(cat, ci) {
+      var cv = keys.map(function(k) { return ((d.catPivot[grp] || {})[cat] || {})[k] || 0; });
+      return { cat: cat, ci: ci, vals: cv, avg: mean(cv) };
+    });
+    if (state.catSortMode === 'avg') items.sort(function(a, b) { return b.avg - a.avg; });
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      out += '<tr class="cat-row' + (isExp ? ' cat-row-bordered' : '') + (i === items.length - 1 ? ' cat-row-last' : '') + '" data-group="' + gi + '" style="' + (isExp ? '' : 'display:none') + '">';
+      out += '<td>' + it.cat + '</td>';
+      out += valCells(it.vals, it.avg, true, 'cat', gi, it.ci, o.catPct ? o.catPct(it.cat) : undefined);
+      out += '</tr>';
+    }
+    return out;
+  }
 
+  SG.dist.forEach(function(distGrp) {
     // Interest & Fees carries no meaningful "% of income" -- amounts there are driven by
     // interest rates and fee schedules, not income, so skip the pct label for the whole group.
-    var distGrpPctRef = distGrp === 'Interest & Fees' ? null : distPctRef;
-
-    html += '<tr class="data-row exp-group' + (distIsExp ? ' grp-bordered' : '') + '" data-group="' + distGrpIdx + '">';
-    html += '<td>' + distArrow + distGrp + '</td>';
-    html += valCells(gVals[distGrp] || keys.map(function() { return 0; }), gAvgs[distGrp] || 0, true, 'group', distGrpIdx, undefined, distGrpPctRef);
-    html += '</tr>';
-
-    var distCatItems = distCats.map(function(dcat, dci) {
-      var dcatVals = keys.map(function(k) { return ((d.catPivot[distGrp] || {})[dcat] || {})[k] || 0; });
-      return { cat: dcat, ci: dci, vals: dcatVals, avg: mean(dcatVals) };
-    });
-    if (state.catSortMode === 'avg') distCatItems.sort(function(a, b) { return b.avg - a.avg; });
-    for (var dci = 0; dci < distCatItems.length; dci++) {
-      var di = distCatItems[dci];
-      var isLastDist = dci === distCatItems.length - 1;
-      var dpctRef = (distGrpPctRef && di.cat.indexOf('Interest Charges') === -1) ? distPctRef : null;
-      html += '<tr class="cat-row' + (distIsExp ? ' cat-row-bordered' : '') + (isLastDist ? ' cat-row-last' : '') + '" data-group="' + distGrpIdx + '" style="' + (distIsExp ? '' : 'display:none') + '">';
-      html += '<td>' + di.cat + '</td>';
-      html += valCells(di.vals, di.avg, true, 'cat', distGrpIdx, di.ci, dpctRef);
-      html += '</tr>';
-    }
-  }
+    var noPct = distGrp === 'Interest & Fees';
+    html += cfGroupBlock(distGrp, { section: 'dist', pct: noPct ? null : distPctRef,
+      catPct: function(c) { return (!noPct && c.indexOf('Interest Charges') === -1) ? distPctRef : null; } });
+  });
 
   html += '<tr class="total-row"><td>Remaining Income</td>' + valCells(remainVals, avgRemain, false) + '</tr>';
 
@@ -5675,28 +5691,7 @@ function renderTable(opts) {
   html += '<tr class="sec-hdr sec-expense"><td>Expense</td>' + emptyCells() + '</tr>';
 
   // Base Operations — first in Expense section
-  var baseOpsIsExp   = !!state.expanded['Base Operations'];
-  var baseOpsHasCats = baseOpsCats.length > 0;
-  var baseOpsArrow   = baseOpsHasCats
-    ? '<span class="grp-arrow" data-group="' + baseOpsGrpIdx + '">' + (baseOpsIsExp ? '&#9660;' : '&#9654;') + '</span> '
-    : '<span class="grp-arrow"></span> ';
-  html += '<tr class="data-row exp-group' + (baseOpsIsExp ? ' grp-bordered' : '') + '" data-group="' + baseOpsGrpIdx + '">';
-  html += '<td>' + baseOpsArrow + 'Base Operations</td>';
-  html += valCells(baseOpsVals, avgBaseOps, true, 'group', baseOpsGrpIdx);
-  html += '</tr>';
-  var baseOpsCatItems = baseOpsCats.map(function(bcat, bci) {
-    var bcatVals = keys.map(function(k) { return ((d.catPivot['Base Operations'] || {})[bcat] || {})[k] || 0; });
-    return { cat: bcat, ci: bci, vals: bcatVals, avg: mean(bcatVals) };
-  });
-  if (state.catSortMode === 'avg') baseOpsCatItems.sort(function(a, b) { return b.avg - a.avg; });
-  for (var boci = 0; boci < baseOpsCatItems.length; boci++) {
-    var boi = baseOpsCatItems[boci];
-    var isLastBaseOps = boci === baseOpsCatItems.length - 1;
-    html += '<tr class="cat-row' + (baseOpsIsExp ? ' cat-row-bordered' : '') + (isLastBaseOps ? ' cat-row-last' : '') + '" data-group="' + baseOpsGrpIdx + '" style="' + (baseOpsIsExp ? '' : 'display:none') + '">';
-    html += '<td>' + boi.cat + '</td>';
-    html += valCells(boi.vals, boi.avg, true, 'cat', baseOpsGrpIdx, boi.ci);
-    html += '</tr>';
-  }
+  SG.base.forEach(function(g) { html += cfGroupBlock(g, { section: 'base' }); });
   html += '<tr class="total-row"><td>Actionable Income</td>' + valCells(actionableVals, avgActionable, false) + '</tr>';
 
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
@@ -5706,37 +5701,7 @@ function renderTable(opts) {
   });
   html += '<tr class="total-row"><td>Decided Expenses</td>' + valCells(decidedExpVals, mean(decidedExpVals), true) + '</tr>';
 
-  for (var eg = 0; eg < EXPENSE_GROUPS.length; eg++) {
-    var grp = EXPENSE_GROUPS[eg];
-    if (DIST_GROUPS.indexOf(grp) !== -1 || grp === marginGrpName || grp === 'Base Operations' || grp === 'Non-Liquid Savings' || grp === givingGrpName) continue;
-    // No activity anywhere in the filtered range -- nothing to show or expand into.
-    if (allZeroish(gVals[grp])) continue;
-    var cats = (d.activeCats[grp] || []).filter(function(c) { return !EXCLUDE_CAT_NAMES[c]; });
-    var isExp = !!state.expanded[grp];
-    var hasCategories = cats.length > 0;
-    var arrow = hasCategories
-      ? '<span class="grp-arrow" data-group="' + eg + '">' + (isExp ? '&#9660;' : '&#9654;') + '</span> '
-      : '<span class="grp-arrow"></span> ';
-
-    html += '<tr class="data-row exp-group' + (isExp ? ' grp-bordered' : '') + '" data-group="' + eg + '">';
-    html += '<td>' + arrow + grp + '</td>';
-    html += valCells(gVals[grp], gAvgs[grp], true, 'group', eg);
-    html += '</tr>';
-
-    var catItems = cats.map(function(cat, ci) {
-      var catVals = keys.map(function(k) { return ((d.catPivot[grp] || {})[cat] || {})[k] || 0; });
-      return { cat: cat, ci: ci, vals: catVals, avg: mean(catVals) };
-    });
-    if (state.catSortMode === 'avg') catItems.sort(function(a, b) { return b.avg - a.avg; });
-    for (var cii = 0; cii < catItems.length; cii++) {
-      var ci2 = catItems[cii];
-      var isLastCat = cii === catItems.length - 1;
-      html += '<tr class="cat-row' + (isExp ? ' cat-row-bordered' : '') + (isLastCat ? ' cat-row-last' : '') + '" data-group="' + eg + '" style="' + (isExp ? '' : 'display:none') + '">';
-      html += '<td>' + ci2.cat + '</td>';
-      html += valCells(ci2.vals, ci2.avg, true, 'cat', eg, ci2.ci);
-      html += '</tr>';
-    }
-  }
+  SG.decided.forEach(function(g) { html += cfGroupBlock(g, { section: 'decided' }); });
 
   // Uncategorised closes out Decided Expenses — real spend with no category, so it never had
   // an assignment to show against, but it is money out all the same
@@ -5748,89 +5713,21 @@ function renderTable(opts) {
   }
 
   // Margin section
-  var marginIsExp   = !!state.expanded[marginGrpName];
-  var marginHasCats = marginCats.length > 0;
-  var marginArrow   = marginHasCats
-    ? '<span class="grp-arrow" data-group="' + marginGrpIdx + '">' + (marginIsExp ? '&#9660;' : '&#9654;') + '</span> '
-    : '<span class="grp-arrow"></span> ';
-
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="sec-hdr sec-margin"><td>Margin</td>' + emptyCells() + '</tr>';
 
   html += '<tr class="net-val"><td>Gross Margin</td>' + netValCells(remainMarginVals, avgRemainMargin, marginPctRef) + '</tr>';
-  html += '<tr class="data-row exp-group' + (marginIsExp ? ' grp-bordered' : '') + '" data-group="' + marginGrpIdx + '">';
-  html += '<td>' + marginArrow + 'Reinvestment</td>';
-  html += valCells(marginVals, avgMargin, true, 'group', marginGrpIdx);
-  html += '</tr>';
+  SG.gross.forEach(function(g) { html += cfGroupBlock(g, { section: 'gross' }); });
 
-  var marginCatItems = marginCats.map(function(mcat, mci) {
-    var mcatVals = keys.map(function(k) { return ((d.catPivot[marginGrpName] || {})[mcat] || {})[k] || 0; });
-    return { cat: mcat, ci: mci, vals: mcatVals, avg: mean(mcatVals) };
-  });
-  if (state.catSortMode === 'avg') marginCatItems.sort(function(a, b) { return b.avg - a.avg; });
-  for (var mci = 0; mci < marginCatItems.length; mci++) {
-    var mi = marginCatItems[mci];
-    var isLastMargin = mci === marginCatItems.length - 1;
-    html += '<tr class="cat-row' + (marginIsExp ? ' cat-row-bordered' : '') + (isLastMargin ? ' cat-row-last' : '') + '" data-group="' + marginGrpIdx + '" style="' + (marginIsExp ? '' : 'display:none') + '">';
-    html += '<td>' + mi.cat + '</td>';
-    html += valCells(mi.vals, mi.avg, true, 'cat', marginGrpIdx, mi.ci);
-    html += '</tr>';
-  }
-
-  var givingIsExp   = !!state.expanded[givingGrpName];
-  var givingHasCats = givingCats.length > 0;
-  var givingArrow   = givingHasCats
-    ? '<span class="grp-arrow" data-group="' + givingGrpIdx + '">' + (givingIsExp ? '&#9660;' : '&#9654;') + '</span> '
-    : '<span class="grp-arrow"></span> ';
-  html += '<tr class="data-row exp-group' + (givingIsExp ? ' grp-bordered' : '') + '" data-group="' + givingGrpIdx + '">';
-  html += '<td>' + givingArrow + 'Giving</td>';
-  html += valCells(givingVals, avgGiving, true, 'group', givingGrpIdx);
-  html += '</tr>';
-
-  var givingCatItems = givingCats.map(function(gcat, gci) {
-    var gcatVals = keys.map(function(k) { return ((d.catPivot[givingGrpName] || {})[gcat] || {})[k] || 0; });
-    return { cat: gcat, ci: gci, vals: gcatVals, avg: mean(gcatVals) };
-  });
-  if (state.catSortMode === 'avg') givingCatItems.sort(function(a, b) { return b.avg - a.avg; });
-  for (var gci2 = 0; gci2 < givingCatItems.length; gci2++) {
-    var gi2 = givingCatItems[gci2];
-    var isLastGiving = gci2 === givingCatItems.length - 1;
-    html += '<tr class="cat-row' + (givingIsExp ? ' cat-row-bordered' : '') + (isLastGiving ? ' cat-row-last' : '') + '" data-group="' + givingGrpIdx + '" style="' + (givingIsExp ? '' : 'display:none') + '">';
-    html += '<td>' + gi2.cat + '</td>';
-    html += valCells(gi2.vals, gi2.avg, true, 'cat', givingGrpIdx, gi2.ci);
-    html += '</tr>';
-  }
-
-  // Net Margin = Gross Margin - Reinvestment - Giving
+  // Net Margin = Gross Margin - the groups under it
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Net Margin</td>' + netValCells(netCashFlowVals, avgNetCashFlow, marginPctRef) + '</tr>';
 
-  // Non-Liquid Savings group
-  var nlsIsExp   = !!state.expanded['Non-Liquid Savings'];
-  var nlsHasCats = nlsCats.length > 0;
-  var nlsArrow   = nlsHasCats
-    ? '<span class="grp-arrow" data-group="' + nlsGrpIdx + '">' + (nlsIsExp ? '&#9660;' : '&#9654;') + '</span> '
-    : '<span class="grp-arrow"></span> ';
-  html += '<tr class="data-row exp-group' + (nlsIsExp ? ' grp-bordered' : '') + '" data-group="' + nlsGrpIdx + '">';
-  html += '<td>' + nlsArrow + 'Non-Liquid Savings</td>';
-  html += valCells(nlsVals, avgNls, true, 'group', nlsGrpIdx, undefined, marginPctRef);      // % of Remaining Income, like the margin rows around it
-  html += '</tr>';
-  var nlsCatItems = nlsCats.map(function(ncat, nci) {
-    var ncatVals = keys.map(function(k) { return ((d.catPivot['Non-Liquid Savings'] || {})[ncat] || {})[k] || 0; });
-    return { cat: ncat, ci: nci, vals: ncatVals, avg: mean(ncatVals) };
-  });
-  if (state.catSortMode === 'avg') nlsCatItems.sort(function(a, b) { return b.avg - a.avg; });
-  for (var nci = 0; nci < nlsCatItems.length; nci++) {
-    var ni = nlsCatItems[nci];
-    var isLastNls = nci === nlsCatItems.length - 1;
-    html += '<tr class="cat-row' + (nlsIsExp ? ' cat-row-bordered' : '') + (isLastNls ? ' cat-row-last' : '') + '" data-group="' + nlsGrpIdx + '" style="' + (nlsIsExp ? '' : 'display:none') + '">';
-    html += '<td>' + ni.cat + '</td>';
-    html += valCells(ni.vals, ni.avg, true, 'cat', nlsGrpIdx, ni.ci, marginPctRef);
-    html += '</tr>';
-  }
+  // The groups under Net Margin (Non-Liquid Savings, by default); % of Remaining Income, like the margin rows around it
+  SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', pct: marginPctRef, catPct: function() { return marginPctRef; } }); });
 
-  // Groups outside EXPENSE_GROUPS. Deployable Cash Pools is surfaced directly under Net Liquid
-  // (mirroring Non-Liquid Savings under Net Margin); the rest fall into the Other section.
+  // Groups that are not tracked: the ones placed under Net Liquid are surfaced directly under it (mirroring the groups under
+  // Net Margin); the rest fall into the Untracked section.
   cfOtherCatRefs = [];
   var otherGrpPivot = d.otherGroupPivot || {};
   var otherCtPivot  = d.otherCatPivot   || {};
@@ -5872,11 +5769,12 @@ function renderTable(opts) {
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Net Liquid</td>' + netValCells(netVals, avgNet, marginPctRef) + '</tr>';
 
-  if (otherGrpHasData(CF_POST_NET_LIQUID_GROUP)) {
+  SG.liquid.forEach(function(lg) {
+    if (!otherGrpHasData(lg)) return;
     // flat: this block is informational and feeds no total, so heat shading would imply
     // a magnitude that does not affect any figure above or below it
-    html += renderOtherGroupBlock(CF_POST_NET_LIQUID_GROUP, true);
-  }
+    html += renderOtherGroupBlock(lg, true);
+  });
 
   // ---- Reconciliation: bridge assignment-based Net Liquid to actual liquid balance change ----
   // Net Liquid is assignment-driven; the Liquid Balances tab is transaction-driven over a
@@ -6103,9 +6001,11 @@ function renderTable(opts) {
 
     // Cash crossing the liquid boundary in either direction — typically a transfer in from an
     // off-budget account, which lifts the liquid balance with no assignment behind it.
-    rcAdd('Transfers in/out of liquid accounts', keys.map(function(k) {
-      return -rcAct(CF_POST_NET_LIQUID_GROUP, k);
-    }), CF_POST_NET_LIQUID_GROUP);
+    SG.liquid.forEach(function(lg) {
+      rcAdd(lg === CF_POST_NET_LIQUID_GROUP ? 'Transfers in/out of liquid accounts' : lg + ' — transfers in/out of liquid accounts', keys.map(function(k) {
+        return -rcAct(lg, k);
+      }), lg);
+    });
 
     // Income recognised by Cash Flow but not landing in liquid accounts
     rcAdd('Income not in liquid accounts', keys.map(function(k, i) {
@@ -6142,7 +6042,7 @@ function renderTable(opts) {
     }
     // Groups Cash Flow never subtracts
     var rcUntrackedKeys = Object.keys(rcTxnAll).filter(function(g) {
-      return g.charAt(0) !== '@' && g !== CF_POST_NET_LIQUID_GROUP
+      return g.charAt(0) !== '@' && SG.liquid.indexOf(g) === -1
           && EXPENSE_GROUPS.indexOf(g) === -1;
     });
     for (var rui = 0; rui < rcUntrackedKeys.length; rui++) {
@@ -6236,13 +6136,13 @@ function renderTable(opts) {
     html += '<tr class="data-row"><td>Last Month Liquid Balances</td>' + valCells(lwPrevVals, mean(lwPrevVals), false, '') + '</tr>';
   }
 
-  // Remaining non-EXPENSE_GROUPS groups; Deployable Cash Pools already rendered under Net Liquid
+  // Remaining untracked groups; the ones under Net Liquid are already rendered there
   var otherGrpWithData = Object.keys(otherGrpPivot).sort().filter(function(g) {
-    return g !== CF_POST_NET_LIQUID_GROUP && otherGrpHasData(g);
+    return SG.liquid.indexOf(g) === -1 && otherGrpHasData(g);
   });
   if (otherGrpWithData.length > 0) {
     html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-    html += '<tr class="sec-hdr"><td>Other</td>' + emptyCells() + '</tr>';
+    html += '<tr class="sec-hdr"><td>Untracked</td>' + emptyCells() + '</tr>';
     for (var ogi2 = 0; ogi2 < otherGrpWithData.length; ogi2++) {
       html += renderOtherGroupBlock(otherGrpWithData[ogi2]);
     }
@@ -7575,14 +7475,15 @@ function getTxns(type, gi, ci, monthKey) {
       for (var dc in dmap) txns = txns.concat(dmap[dc]);
     }
   } else if (type === 'total-margin') {
-    var mmap = rt[resolveMarginGroupName()] || {};
-    for (var mc in mmap) txns = txns.concat(mmap[mc]);
+    CF_SECTION_GROUPS.gross.forEach(function(mg) {
+      var mmap = rt[mg] || {};
+      for (var mc in mmap) txns = txns.concat(mmap[mc]);
+    });
   } else if (type === 'total-exp') {
-    for (var eg = 0; eg < EXPENSE_GROUPS.length; eg++) {
-      if (DIST_GROUPS.indexOf(EXPENSE_GROUPS[eg]) !== -1 || EXPENSE_GROUPS[eg] === resolveMarginGroupName() || EXPENSE_GROUPS[eg] === resolveGivingGroupName()) continue;
-      var egmap = rt[EXPENSE_GROUPS[eg]] || {};
+    CF_SECTION_GROUPS.base.concat(CF_SECTION_GROUPS.decided).forEach(function(eg) {
+      var egmap = rt[eg] || {};
       for (var ec in egmap) txns = txns.concat(egmap[ec]);
-    }
+    });
   }
   var acctFilter = state.activeTab === 'home' ? state.homeSelectedAccounts : state.selectedAccounts;
   return txns.filter(function(t) { return acctFilter[t.account]; })
@@ -15399,10 +15300,9 @@ function renderHome() {
         if (state.selectedAccounts[pian]) pIncome += cfIncomeAmt(d, curKey, null, pian, pIncomeAcctMap[pian]);
       }
     }
-    var pMarginGrpName = applyMarginGroupOverride();
-    var pGivingGrpName = applyGivingGroupOverride();
     applyGroupSections();
-    // Every EXPENSE_GROUPS figure below has EXCLUDE_CAT_NAMES subtracted, matching how the
+    var pSG = CF_SECTION_GROUPS;
+    // Every tracked figure below has EXCLUDE_CAT_NAMES subtracted, matching how the
     // Cash Flow tab builds gVals for every group (not just the ones folded into Total
     // Expenses) -- pulling straight from d.groupPivot here would double-count any excluded
     // category still sitting in Distribution/Margin/Giving/Non-Liquid Savings.
@@ -15414,24 +15314,18 @@ function renderHome() {
       }
       return v;
     };
-    var pDist = 0;
-    for (var pdgi = 0; pdgi < DIST_GROUPS.length; pdgi++) pDist += pGroupVal(DIST_GROUPS[pdgi]);
-    var pMargin = pGroupVal(pMarginGrpName);
-    var pGiving = pGroupVal(pGivingGrpName);
-    var pTotalExp = 0;
-    for (var pei = 0; pei < EXPENSE_GROUPS.length; pei++) {
-      var peg = EXPENSE_GROUPS[pei];
-      if (DIST_GROUPS.indexOf(peg) !== -1 || peg === pMarginGrpName || peg === 'Non-Liquid Savings' || peg === pGivingGrpName) continue;
-      pTotalExp += pGroupVal(peg);
-    }
+    var pSum = function(list) { var t = 0; for (var psi = 0; psi < list.length; psi++) t += pGroupVal(list[psi]); return t; };
+    var pDist = pSum(pSG.dist);
+    var pGross = pSum(pSG.gross);
+    var pTotalExp = pSum(pSG.base) + pSum(pSG.decided);
     // Uncategorised spend counts as real outflow on the Cash Flow tab's Net Liquid (it reduces
     // cash flow alongside Base Operations rather than sitting unexplained) -- match that here.
     var pUncatList = ((d.reconTxns || {})['@UNCAT'] || {})[curKey] || [];
     var pUncat = 0;
     for (var pui = 0; pui < pUncatList.length; pui++) pUncat += pUncatList[pui].amt;
     pTotalExp -= pUncat;
-    var pNonLiqSavings = pGroupVal('Non-Liquid Savings');
-    plannedNetLiq = pIncome - pDist - pTotalExp - pMargin - pGiving - pNonLiqSavings;
+    var pNonLiqSavings = pSum(pSG.net);
+    plannedNetLiq = pIncome - pDist - pTotalExp - pGross - pNonLiqSavings;
   }
   var plannedLiqEl = document.getElementById('home-planned-liq-value');
   if (plannedLiqEl) {
@@ -16368,39 +16262,35 @@ function renderUsageModal() {
   if (sv) sv.disabled = !dirty;
   if (cc) cc.textContent = dirty ? 'Discard' : 'Close';
 }
-// Cash Flow tab: which section each YNAB category group is listed under. The built-in groups are fixed; any other
-// group can be put under Decided Expenses or Distribution (unassigned groups stay in "Other").
+// Cash Flow tab: which section each YNAB category group is listed under. Every group can go in any section; a group left
+// where the built-in layout puts it needs no saved row, so only the changes are stored.
 function usageGroupSection(g) {
   for (var i = 0; i < usageWork.length; i++) if (usageKind(usageWork[i]) === 'cfsection' && String(usageWork[i].text || '').trim() === g) return cfSectionOf(usageWork[i].metric);
-  return '';
+  return cfDefaultSection(g);
 }
 function usageSetGroupSection(g, sec) {
   var row = null, at = -1;
   for (var i = 0; i < usageWork.length; i++) if (usageKind(usageWork[i]) === 'cfsection' && String(usageWork[i].text || '').trim() === g) { row = usageWork[i]; at = i; break; }
-  if (!sec) { if (row) usageWork.splice(at, 1); return; }
+  if (sec === cfDefaultSection(g)) { if (row) usageWork.splice(at, 1); return; }
   if (row) row.metric = CF_SECTION_METRICS[sec];
   else usageWork.push(dbRowTemplate({ id: null, _key: 'n' + (++usageNewKey), metric: CF_SECTION_METRICS[sec], type: 'Category Group', text: g, section: 'Usage', position: 1e6 + usageNewKey }));
 }
 function umSectionsHtml(ch) {
-  var builtIn = {}, names = [];
-  EXPENSE_GROUPS.slice(0, EXPENSE_GROUPS_BASE_LEN).forEach(function(g) { builtIn[g] = true; });
-  ch.groups.forEach(function(g) { if (!builtIn[g] && !EXCLUDE_GROUPS[g] && g !== CF_POST_NET_LIQUID_GROUP) names.push(g); });
+  var names = [];
+  ch.groups.forEach(function(g) { if (!EXCLUDE_GROUPS[g]) names.push(g); });
   usageWork.forEach(function(r) {
     var g = String(r.text || '').trim();
     if (usageKind(r) === 'cfsection' && g && names.indexOf(g) === -1) names.push(g);
   });
   var h = '<div class="um-sec" id="um-sec-cfsections"><div class="um-sec-t">Cash Flow sections</div>'
-    + '<div class="um-hint um-hint-top">Choose which section of the Cash Flow tab each of your other YNAB category groups is listed under. Groups you leave on Other stay in the Other section. The built-in groups (' + escHtml(EXPENSE_GROUPS.slice(0, EXPENSE_GROUPS_BASE_LEN).join(', ')) + ') always keep their own sections.</div>';
-  if (!names.length) return h + '<div class="um-hint">All of your YNAB category groups already have a section.</div></div>';
+    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Net Margin, and groups under <b>Net Margin</b> are taken off that to reach Net Liquid. Groups under <b>Net Liquid</b> and <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; Untracked ones are listed at the bottom.</div>';
   names.sort(function(a, b) { return a.localeCompare(b); });
   names.forEach(function(g) {
     var cur = usageGroupSection(g), known = ch.groups.indexOf(g) !== -1;
     h += '<div class="um-row"><div class="um-lbl">' + escHtml(g) + (known ? '' : ' <span class="um-unit">(not found in YNAB)</span>') + '</div><div class="um-ctl">'
-      + '<select class="um-in" data-cfgroup="' + escAttr(g) + '" aria-label="Cash Flow section for ' + escAttr(g) + '">'
-      + '<option value=""' + (cur === '' ? ' selected' : '') + '>Other</option>'
-      + '<option value="decided"' + (cur === 'decided' ? ' selected' : '') + '>Decided Expenses</option>'
-      + '<option value="dist"' + (cur === 'dist' ? ' selected' : '') + '>Distribution</option>'
-      + '</select></div></div>';
+      + '<select class="um-in" data-cfgroup="' + escAttr(g) + '" aria-label="Cash Flow section for ' + escAttr(g) + '">';
+    CF_SECTIONS.forEach(function(x) { h += '<option value="' + x.key + '"' + (cur === x.key ? ' selected' : '') + '>' + escHtml(x.label) + '</option>'; });
+    h += '</select></div></div>';
   });
   return h + '</div>';
 }
