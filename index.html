@@ -9315,7 +9315,7 @@ function taxSwitchYear(y) {
   y = parseInt(y, 10);
   if (!y || y === TAX_YEAR) return;
   TAX_YEAR = y;
-  taxDoc = null; taxDocFrom = '';
+  taxDoc = null; taxDocFrom = ''; taxDocEdited = false;
   taxParams = { docs: null, fetchedAt: 0, loading: false, error: '', tried: false };      // the figures are read for the year in play
   renderTaxes();
 }
@@ -9326,13 +9326,30 @@ function taxEnsureDoc() {
   if (row && taxDocFrom !== 'db' && !busy) {
     try { taxDoc = taxNormalize(JSON.parse(row.text || '{}')); taxDocFrom = 'db'; return; } catch (e) {}
   }
-  if (taxDoc) return;
+  if (taxDoc && !(taxDocFrom === 'new' && !taxDocEdited)) return;
+  if (taxDoc) { taxSeedFromPrevYear(taxDoc); return; }      // a year nobody has touched yet follows the earlier year until something is entered
   var local = parseJsonLS('taxes-doc-' + TAX_YEAR);
   taxDoc = taxNormalize(local);
   taxDocFrom = local ? 'local' : 'new';
+  if (taxDocFrom === 'new') taxSeedFromPrevYear(taxDoc);
+}
+// A year with nothing saved yet starts from the latest earlier year that has a saved copy: same filing status, state, dependents and pay
+// frequency (the rest, being each year's own income and deductions, starts empty).
+var taxDocEdited = false;
+function taxSeedFromPrevYear(doc) {
+  for (var y = TAX_YEAR - 1; y >= TAX_YEAR - 10; y--) {
+    var prev = null, row = taxDbRow(y);
+    if (row) { try { prev = JSON.parse(row.text || '{}'); } catch (e) {} }
+    if (!prev || typeof prev !== 'object') prev = parseJsonLS('taxes-doc-' + y);
+    if (!prev || typeof prev !== 'object') continue;
+    var n = taxNormalize(prev);
+    ['status', 'state', 'dependents', 'payFreq'].forEach(function(k) { doc[k] = n[k]; });
+    return;
+  }
 }
 // A save is for the year and figures it was queued under, even if another year is chosen before it runs
 function taxQueueSave() {
+  taxDocEdited = true;
   taxSaveState = 'pending';
   taxSaveYear = TAX_YEAR;
   taxShowSaveState();
