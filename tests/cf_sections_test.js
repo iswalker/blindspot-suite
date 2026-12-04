@@ -1,7 +1,7 @@
 const { chromium } = require('./lib').playwright;
 const http = require('http'), fs = require('fs');
 let fails = 0; const ok = (n, c, x) => { console.log(c ? 'PASS' : 'FAIL', n, c ? '' : (x || '')); if (!c) fails++; };
-const MOCK = `{ allKeys: ['2026-10'], incomeAcctPivot: {}, incomePayeePivot: {}, groupPivot: {}, catPivot: {}, reconTxns: {}, activeCats: {}, regTxns: {}, allAccounts: [], pendingTxns: [], recovPlanPivot: {}, otherGroupPivot: {}, otherCatPivot: {}, otherActiveCats: {}, nwAccounts: [], acctTxns: {}, acctTxnsList: {}, lwAccounts: [], catAvailPivot: {}, allAccountsInfo: {}, catIdToName: {c1:'Costco', c2:'Pantry', c3:'Food', c4:'Fed', c5:'Roth'}, catIdToGroup: {c1:'Stock-Ups', c2:'Stock-Ups', c3:'Daily Flow', c4:'Taxes', c5:'Non-Liquid Savings'} }`;
+const MOCK = `{ allKeys: ['2026-10'], incomeAcctPivot: {}, incomePayeePivot: {}, groupPivot: {}, catPivot: {}, reconTxns: {}, activeCats: {}, regTxns: {}, allAccounts: [], pendingTxns: [], recovPlanPivot: {}, otherGroupPivot: {}, otherCatPivot: {}, otherActiveCats: {}, nwAccounts: [], acctTxns: {}, acctTxnsList: {}, lwAccounts: [], catAvailPivot: {}, allAccountsInfo: {}, catIdToName: {c1:'Costco', c2:'Pantry', c3:'Food', c4:'Fed', c5:'Roth', c6:'Inflow: Ready to Assign'}, catIdToGroup: {c1:'Stock-Ups', c2:'Stock-Ups', c3:'Daily Flow', c4:'Taxes', c5:'Non-Liquid Savings', c6:'Internal Master Category'} }`;
 const html = () => require('./lib').readApp().replace('function fetchYnabData(', 'function fetchYnabData_orig(').replace('</script>\n</body>', 'function fetchYnabData(k, b) { return Promise.resolve(' + MOCK + '); }\n</script>\n</body>');
 const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', 'text/html'); r.end(html()); });
 const row = (id, metric, type, text) => ({ id, metric, type, text, section: 'Usage', amount: '', unit: '', multiplier: null, track_against: '', date_range: '', assoc_category_ids: '', past_value: 0, notes: '', old_account_ids: '', old_category_ids: '', position: id });
@@ -65,6 +65,7 @@ let CFG = [row(1, 'Usage Migrated', 'Marker', ''), row(2, 'Messup', 'Tag', '#oop
   ok('popover has a Cash Flow sections block', pop.has, JSON.stringify(pop.titles));
   ok('Stock-Ups listed and preselected to Decided Expenses', pop.sels && pop.sels.some(s => s.g === 'Stock-Ups' && s.v === 'decided'), JSON.stringify(pop.sels));
   ok('every group is offered, built-in ones too, at their default section', pop.sels && pop.sels.some(s => s.g === 'Daily Flow' && s.v === 'decided') && pop.sels.some(s => s.g === 'Taxes' && s.v === 'dist') && pop.sels.some(s => s.g === 'Non-Liquid Savings' && s.v === 'net'), JSON.stringify(pop.sels));
+  ok("YNAB's own Internal Master Category is not offered", pop.sels && !pop.sels.some(s => s.g === 'Internal Master Category'), JSON.stringify(pop.sels));
   ok('the mapping row is not duplicated in the generic Category groups block', !pop.titles.some(t => /^Category groups$/.test(t)), JSON.stringify(pop.titles));
 
   const ed = await page.evaluate(() => {

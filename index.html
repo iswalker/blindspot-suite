@@ -16132,7 +16132,9 @@ function ynabChoices() {
   var names = d.catIdToName || {}, grp = d.catIdToGroup || {};
   Object.keys(names).forEach(function(id) { cats.push({ id: id, name: names[id], group: grp[id] || '' }); groups[grp[id] || ''] = true; });
   cats.sort(function(a, b) { return a.group.localeCompare(b.group) || a.name.localeCompare(b.name); });
-  return { accounts: accts, categories: cats, groups: Object.keys(groups).filter(Boolean).sort() };
+  // YNAB's own housekeeping group (Inflow: Ready to Assign, Uncategorized, ...) is not something to pick or place: left out of the
+  // choices only. How the app reads those categories is unchanged.
+  return { accounts: accts, categories: cats, groups: Object.keys(groups).filter(function(g) { return g && g !== 'Internal Master Category'; }).sort() };
 }
 
 function usageCloneRows() { return usageDbRows().map(function(r) { var c = Object.assign({}, r); c._key = String(r.id); return c; }); }
