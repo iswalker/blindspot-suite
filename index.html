@@ -3071,6 +3071,17 @@ var EXPENSE_GROUPS = [
 // Groups shown together under the "Distribution" section and deducted from income before
 // Expense, same as the single "Distribution" group these three replaced.
 var DIST_GROUPS = ['Taxes', 'Leverage', 'Interest & Fees'];
+// Extra YNAB category groups the user assigns to a Cash Flow section in the "Manage Tags & Account Usage"
+// popover (Type = Category Group, Metric = "Decided Expenses Group" / "Distribution Group", Text = the group's
+// name). They are appended AFTER the built-in groups, so every index-addressed lookup into EXPENSE_GROUPS keeps
+// pointing at the same group; applyGroupSections() puts both lists back to the built-in set first, then re-adds them.
+var EXPENSE_GROUPS_BASE_LEN = EXPENSE_GROUPS.length;
+var DIST_GROUPS_BASE_LEN = DIST_GROUPS.length;
+var CF_SECTION_METRICS = { decided: 'Decided Expenses Group', dist: 'Distribution Group' };
+function cfSectionOf(metric) {
+  var m = String(metric || '').trim().toLowerCase();
+  return m === CF_SECTION_METRICS.decided.toLowerCase() ? 'decided' : m === CF_SECTION_METRICS.dist.toLowerCase() ? 'dist' : '';
+}
 // Inlined (not loaded from Question.svg, the source asset) so its color follows `currentColor`
 // -- used by the Tithe check icon when that month falls short of the 10% threshold.
 var TITHE_QUESTION_SVG = '<svg viewBox="0 0 1200 1200" width="20" height="20" fill="currentColor" style="vertical-align:-4px"><path d="m1080 600c0-265.22-214.78-480-480-480s-480 214.78-480 480 214.78 480 480 480 480-214.78 480-480zm-480 296.39c-24 0-44.391-20.391-44.391-44.391 0-25.219 20.391-44.391 44.391-44.391s44.391 20.391 44.391 44.391-20.391 44.391-44.391 44.391zm72-302.39c-25.219 12-40.781 39.609-40.781 70.781v68.391c0 16.781-13.219 30-30 30s-30-14.391-30-30v-68.391c0-54 30-103.22 75.609-126 48-22.781 72-74.391 58.781-127.22-9.6094-36-38.391-66-74.391-74.391-33.609-9.6094-68.391-2.3906-94.781 18-28.828 21.609-44.438 52.828-44.438 86.438 0 16.781-13.219 30-30 30s-30-13.219-30-30c0-52.781 24-100.78 66-133.22 42-32.391 94.781-42 147.61-28.781 57.609 14.391 103.22 61.219 118.78 118.78 19.219 79.219-18 160.82-92.391 195.61z"/></svg>';
@@ -3119,6 +3130,17 @@ function applyGivingGroupOverride() {
   var name = resolveGivingGroupName();
   if (GIVING_GRP_IDX !== -1) EXPENSE_GROUPS[GIVING_GRP_IDX] = name;
   return name;
+}
+
+function applyGroupSections() {
+  EXPENSE_GROUPS.length = EXPENSE_GROUPS_BASE_LEN;
+  DIST_GROUPS.length = DIST_GROUPS_BASE_LEN;
+  (state.catConfig || []).forEach(function(c) {
+    var sec = c.type === 'Category Group' ? cfSectionOf(c.usedFor) : '', g = String(c.id || '').trim();
+    if (!sec || !g || EXCLUDE_GROUPS[g] || g === CF_POST_NET_LIQUID_GROUP || EXPENSE_GROUPS.indexOf(g) !== -1) return;
+    EXPENSE_GROUPS.push(g);
+    if (sec === 'dist') DIST_GROUPS.push(g);
+  });
 }
 
 // "Tithe" config row (Metric = "Tithe", category ID in the Text/ID column) drives the Total
@@ -4108,6 +4130,7 @@ function fetchYnabData(apiKey, budgetId) {
   // not just before render.
   applyMarginGroupOverride();
   applyGivingGroupOverride();
+  applyGroupSections();
 
   var catIdToGroup   = {};
   var catIdToName    = {};
@@ -5311,6 +5334,7 @@ function renderTable(opts) {
 
   var marginGrpName = applyMarginGroupOverride();
   var givingGrpName = applyGivingGroupOverride();
+  applyGroupSections();
 
   // Compute values
   var excludeUnknown = !!state.excludeUnknownIncome;
@@ -15360,6 +15384,7 @@ function renderHome() {
     }
     var pMarginGrpName = applyMarginGroupOverride();
     var pGivingGrpName = applyGivingGroupOverride();
+    applyGroupSections();
     // Every EXPENSE_GROUPS figure below has EXCLUDE_CAT_NAMES subtracted, matching how the
     // Cash Flow tab builds gVals for every group (not just the ones folded into Total
     // Expenses) -- pulling straight from d.groupPivot here would double-count any excluded
@@ -16170,6 +16195,9 @@ function sheetUsageRows() {
 // The database's copy of these keys replaces the sheet's, key by key (and supplies them outright once
 // the sheet no longer has them), so everything that reads state.catConfig sees the same thing.
 function applyUsageOverlay() {
+  // Cash Flow section assignments only ever come from the database: drop the old copies first, so a group set back to
+  // "Other" (its row deleted) stops being assigned without needing a reload.
+  state.catConfig = (state.catConfig || []).filter(function(c) { return !(c.type === 'Category Group' && cfSectionOf(c.usedFor)); });
   var rows = usageDbRows();
   if (!rows.length) return;
   var cfgs = dbCfgConfigRows(null, rows), keys = {};
@@ -16218,6 +16246,7 @@ function usageKind(r) {
   if (/^expiration \d+$/i.test(m)) return 'expiration';
   if (/^card transactions \d+$/i.test(m)) return 'card';
   if (/^savings reserve \d+$/i.test(m)) return 'savings';
+  if (r.type === 'Category Group' && cfSectionOf(m)) return 'cfsection';
   return r.type;
 }
 function usagePayeeOf(r) { var m = String(r.track_against || '').match(/^\s*payee\s*=\s*['"]?([^'"]*?)['"]?\s*$/i); return m ? m[1].trim() : ''; }
@@ -16312,7 +16341,7 @@ function renderUsageModal() {
       });
       h += '</div>';
     });
-    h += umSavingsHtml(ch) + umRulesHtml(ch);
+    h += umSectionsHtml(ch) + umSavingsHtml(ch) + umRulesHtml(ch);
   }
   body.innerHTML = h;
   var msg = document.getElementById('um-msg');
@@ -16321,6 +16350,42 @@ function renderUsageModal() {
   if (foot) foot.style.display = usageMigrated() ? '' : 'none';
   if (sv) sv.disabled = !dirty;
   if (cc) cc.textContent = dirty ? 'Discard' : 'Close';
+}
+// Cash Flow tab: which section each YNAB category group is listed under. The built-in groups are fixed; any other
+// group can be put under Decided Expenses or Distribution (unassigned groups stay in "Other").
+function usageGroupSection(g) {
+  for (var i = 0; i < usageWork.length; i++) if (usageKind(usageWork[i]) === 'cfsection' && String(usageWork[i].text || '').trim() === g) return cfSectionOf(usageWork[i].metric);
+  return '';
+}
+function usageSetGroupSection(g, sec) {
+  var row = null, at = -1;
+  for (var i = 0; i < usageWork.length; i++) if (usageKind(usageWork[i]) === 'cfsection' && String(usageWork[i].text || '').trim() === g) { row = usageWork[i]; at = i; break; }
+  if (!sec) { if (row) usageWork.splice(at, 1); return; }
+  if (row) row.metric = CF_SECTION_METRICS[sec];
+  else usageWork.push(dbRowTemplate({ id: null, _key: 'n' + (++usageNewKey), metric: CF_SECTION_METRICS[sec], type: 'Category Group', text: g, section: 'Usage', position: 1e6 + usageNewKey }));
+}
+function umSectionsHtml(ch) {
+  var builtIn = {}, names = [];
+  EXPENSE_GROUPS.slice(0, EXPENSE_GROUPS_BASE_LEN).forEach(function(g) { builtIn[g] = true; });
+  ch.groups.forEach(function(g) { if (!builtIn[g] && !EXCLUDE_GROUPS[g] && g !== CF_POST_NET_LIQUID_GROUP) names.push(g); });
+  usageWork.forEach(function(r) {
+    var g = String(r.text || '').trim();
+    if (usageKind(r) === 'cfsection' && g && names.indexOf(g) === -1) names.push(g);
+  });
+  var h = '<div class="um-sec" id="um-sec-cfsections"><div class="um-sec-t">Cash Flow sections</div>'
+    + '<div class="um-hint um-hint-top">Choose which section of the Cash Flow tab each of your other YNAB category groups is listed under. Groups you leave on Other stay in the Other section. The built-in groups (' + escHtml(EXPENSE_GROUPS.slice(0, EXPENSE_GROUPS_BASE_LEN).join(', ')) + ') always keep their own sections.</div>';
+  if (!names.length) return h + '<div class="um-hint">All of your YNAB category groups already have a section.</div></div>';
+  names.sort(function(a, b) { return a.localeCompare(b); });
+  names.forEach(function(g) {
+    var cur = usageGroupSection(g), known = ch.groups.indexOf(g) !== -1;
+    h += '<div class="um-row"><div class="um-lbl">' + escHtml(g) + (known ? '' : ' <span class="um-unit">(not found in YNAB)</span>') + '</div><div class="um-ctl">'
+      + '<select class="um-in" data-cfgroup="' + escAttr(g) + '" aria-label="Cash Flow section for ' + escAttr(g) + '">'
+      + '<option value=""' + (cur === '' ? ' selected' : '') + '>Other</option>'
+      + '<option value="decided"' + (cur === 'decided' ? ' selected' : '') + '>Decided Expenses</option>'
+      + '<option value="dist"' + (cur === 'dist' ? ' selected' : '') + '>Distribution</option>'
+      + '</select></div></div>';
+  });
+  return h + '</div>';
 }
 // Account Summary tab: "Savings Reserve N" rows. Text = the Cash account holding the money, Associated Category ID = the
 // category that marks how much of it is savings.
@@ -16521,6 +16586,14 @@ function wireUsageModal() {
     }
   });
   function onChange(e) {
+    var cg = e.target.closest('[data-cfgroup]');
+    if (cg && usageWork) {
+      usageSetGroupSection(cg.getAttribute('data-cfgroup'), cg.value);
+      var dirty0 = usageHasChanges();
+      document.getElementById('um-save').disabled = !dirty0;
+      document.getElementById('um-cancel').textContent = dirty0 ? 'Discard' : 'Close';
+      return;
+    }
     var el = e.target.closest('[data-key]');
     if (!el || !usageWork) return;
     var row = usageRow(el.getAttribute('data-key'));
