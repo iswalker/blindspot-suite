@@ -469,6 +469,7 @@ tr.cat-row-bordered.cat-row-last > td { border-bottom: 2px solid #ccc; }
 .sec-dist td    { color: #1565c0; }
 .sec-expense td { color: #c62828; }
 .sec-margin td  { color: #e65100; }
+.sec-summary td { color: #000; }
 .sec-hdr td:first-child { background: #fff; }
 
 /* ---- Data rows (group level) ---- */
@@ -5510,6 +5511,12 @@ function renderTable(opts) {
   var growthVals = sumGroups(SG.growth);            // the groups under Free Cash Flow - Before Growth
   var afterGrowthVals = keys.map(function(_, idx) { return netVals[idx] - growthVals[idx]; });
   var avgAfterGrowth  = mean(afterGrowthVals);
+  // Summary: Flexible Cash Flow = Gross Margin less the groups under Operating Margin and under Free Cash Flow - Before Growth;
+  // Net Retained = the groups under Operating Margin (what was put away) plus Free Cash Flow - After Growth (what was left liquid)
+  var flexibleVals = keys.map(function(_, idx) { return remainMarginVals[idx] - nlsVals[idx] - growthVals[idx]; });
+  var avgFlexible  = mean(flexibleVals);
+  var retainedVals = keys.map(function(_, idx) { return nlsVals[idx] + afterGrowthVals[idx]; });
+  var avgRetained  = mean(retainedVals);
 
   // Helper: generate value cells
   // type: 'income' | 'group' | 'cat' | 'total-exp' | '' (non-clickable)
@@ -5790,6 +5797,17 @@ function renderTable(opts) {
     html += renderOtherGroupBlock(lg, true);
   });
 
+  // ---- Summary ----
+  html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
+  html += '<tr class="sec-hdr sec-summary"><td>Summary</td>' + emptyCells() + '</tr>';
+  html += '<tr class="net-val"><td>Flexible Cash Flow</td>' + netValCells(flexibleVals, avgFlexible, marginPctRef) + '</tr>';
+  // what comes off it again to reach After Growth: the groups under Gross Margin (repeated here, expanding together with the originals)
+  SG.gross.forEach(function(g) { html += cfGroupBlock(g, { section: 'gross' }); });
+  html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth (Liquid Balances)</td>'
+        + valCells(afterGrowthVals, avgAfterGrowth, false, '', undefined, undefined, marginPctRef) + '</tr>';
+  html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
+  html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
+
   // ---- Reconciliation: bridge assignment-based Net Liquid to actual liquid balance change ----
   // Net Liquid is assignment-driven; the Liquid Balances tab is transaction-driven over a
   // restricted account set. These diverge whenever spend != assignment, when activity lands in
@@ -5844,7 +5862,7 @@ function renderTable(opts) {
     var rcGapVals    = keys.map(function(_, i) { return afterGrowthVals[i] - rcActualVals[i]; });
 
     html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-    html += '<tr class="sec-hdr"><td>Reconciliation</td>' + emptyCells() + '</tr>';
+    html += '<tr class="total-row"><td>Reconciliation</td>' + emptyCells() + '</tr>';
     html += '<tr class="data-row"><td>Actual Liquid Change</td>'
           + valCells(rcActualVals, mean(rcActualVals), false, '',
                      undefined, undefined, undefined, undefined, true) + '</tr>';
@@ -7610,8 +7628,8 @@ function toggleGroup(groupIdx) {
     arrows[ai].innerHTML = isExp ? '&#9660;' : '&#9654;';
   }
   // Update group row border
-  var grpRow = document.querySelector('tr.exp-group[data-group="' + groupIdx + '"]');
-  if (grpRow) grpRow.classList.toggle('grp-bordered', isExp);
+  var grpRows = document.querySelectorAll('tr.exp-group[data-group="' + groupIdx + '"]');      // a group can be shown twice (Gross Margin, Summary)
+  for (var gri = 0; gri < grpRows.length; gri++) grpRows[gri].classList.toggle('grp-bordered', isExp);
   // Show/hide cat rows + update border classes
   var catRows = document.querySelectorAll('tr.cat-row[data-group="' + groupIdx + '"]');
   for (var ri = 0; ri < catRows.length; ri++) {
