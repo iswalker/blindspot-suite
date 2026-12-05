@@ -39,7 +39,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     const iFlex = after('Flexible Cash Flow', 0), iRet = after('Net Retained', 0), iRec = after('Reconciliation', 0);
     const iAfterRows = labels.map((l, i) => l === 'Free Cash Flow - After Growth (Liquid Balances)' ? i : -1).filter(i => i >= 0);
     const hdr = rows[iSum];
-    return { labels, iSum, iFlex, iRet, iRec, iAfterRows, flex: val(rows[iFlex]), ret: val(rows[iRet]), afterMain: val(rows[iAfterRows[0]]), afterSummary: val(rows[iAfterRows[1]]),
+    return { labels, iSum, iFlex, iRet, iRec, iAfterRows, flex: val(rows[iFlex]), ret: val(rows[iRet]), afterMain: val(rows[iAfterRows[0]]), afterUnderRetained: val(rows[iAfterRows[1]]), afterSummary: val(rows[iAfterRows[2]]), nls: labels.map((l, i) => l === 'Non-Liquid Savings' ? i : -1).filter(i => i >= 0), nlsUnder: val(rows[labels.map((l, i) => l === 'Non-Liquid Savings' ? i : -1).filter(i => i >= 0)[1]]),
       hdrColor: hdr ? getComputedStyle(hdr.cells[0]).color : null, hdrClass: hdr ? hdr.className : null, recClass: iRec >= 0 ? rows[iRec].className : null,
       flexClass: iFlex >= 0 ? rows[iFlex].className : null, retClass: iRet >= 0 ? rows[iRet].className : null, afterClass: rows[iAfterRows[0]] ? rows[iAfterRows[0]].className : null,
       iMargin: labels.indexOf('Margin'), iUntr: labels.indexOf('Untracked'), iLast: labels.indexOf('Last Month Liquid Balances'), reinv: labels.map((l, i) => l === 'Reinvestment' ? i : -1).filter(i => i >= 0) };
@@ -51,7 +51,8 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   ok('Summary order: Net Retained, then Flexible Cash Flow, then Reconciliation (last)', o.iSum < o.iRet && o.iRet < o.iFlex && o.iFlex < o.iRec, JSON.stringify([o.iSum, o.iRet, o.iFlex, o.iRec]));
   ok('Flexible Cash Flow = Gross Margin 6500 - Non-Liquid Savings 700 = 5800', o.flex === 5800, o.flex);
   ok('Net Retained = Non-Liquid Savings 700 + After Growth 5400 = 6100', o.ret === 6100 && o.afterMain === 5400, JSON.stringify([o.ret, o.afterMain]));
-  ok('under Flexible Cash Flow: the Gross Margin groups repeated (Reinvestment again), then After Growth as a plain row (5400)', o.reinv.length === 2 && o.reinv[1] > o.iFlex && o.reinv[1] < o.iAfterRows[1] && o.iAfterRows.length === 2 && o.iAfterRows[1] < o.iRec && o.afterSummary === 5400, JSON.stringify([o.reinv, o.iAfterRows, o.afterSummary]));
+  ok('under Flexible Cash Flow: the Gross Margin groups repeated (Reinvestment again), then After Growth as a plain row (5400)', o.reinv.length === 2 && o.reinv[1] > o.iFlex && o.reinv[1] < o.iAfterRows[2] && o.iAfterRows.length === 3 && o.iAfterRows[2] < o.iRec && o.afterSummary === 5400, JSON.stringify([o.reinv, o.iAfterRows, o.afterSummary]));
+  ok('under Net Retained: the Operating Margin groups (Non-Liquid Savings, 700, shown as a positive amount kept) and After Growth (5400) - they add up to it', o.nls.length === 2 && o.nls[1] > o.iRet && o.nls[1] < o.iAfterRows[1] && o.iAfterRows[1] < o.iFlex && o.nlsUnder === 700 && o.afterUnderRetained === 5400 && o.nlsUnder + o.afterUnderRetained === o.ret, JSON.stringify([o.nls, o.nlsUnder, o.afterUnderRetained, o.ret, o.iAfterRows]));
   ok('Flexible Cash Flow and Net Retained are styled like the After Growth line (net-val); Reconciliation like Decided Expenses (total-row, not a section header)', o.flexClass === o.afterClass && o.retClass === o.afterClass && /net-val/.test(o.afterClass) && /total-row/.test(o.recClass) && !/sec-hdr/.test(o.recClass), JSON.stringify([o.flexClass, o.retClass, o.afterClass, o.recClass]));
   ok('Untracked section still follows everything', o.iUntr > o.iRec, JSON.stringify([o.iUntr, o.iRec]));
 
