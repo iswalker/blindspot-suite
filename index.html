@@ -5800,13 +5800,13 @@ function renderTable(opts) {
   // ---- Summary ----
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="sec-hdr sec-summary"><td>Summary</td>' + emptyCells() + '</tr>';
+  html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
+  html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Flexible Cash Flow</td>' + netValCells(flexibleVals, avgFlexible, marginPctRef) + '</tr>';
   // what comes off it again to reach After Growth: the groups under Gross Margin (repeated here, expanding together with the originals)
   SG.gross.forEach(function(g) { html += cfGroupBlock(g, { section: 'gross' }); });
   html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth (Liquid Balances)</td>'
         + valCells(afterGrowthVals, avgAfterGrowth, false, '', undefined, undefined, marginPctRef) + '</tr>';
-  html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
 
   // ---- Reconciliation: bridge assignment-based Net Liquid to actual liquid balance change ----
   // Net Liquid is assignment-driven; the Liquid Balances tab is transaction-driven over a

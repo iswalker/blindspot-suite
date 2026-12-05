@@ -48,10 +48,10 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   let o = await run([]);
   console.log(JSON.stringify(o.labels.slice(o.labels.indexOf('Margin'))));
   ok('Summary section follows Margin, in black', o.iSum > o.iMargin && /sec-summary/.test(o.hdrClass) && o.hdrColor === 'rgb(0, 0, 0)', JSON.stringify([o.iMargin, o.iSum, o.hdrClass, o.hdrColor]));
-  ok('Summary order: Flexible Cash Flow, then Net Retained, then Reconciliation (last)', o.iSum < o.iFlex && o.iFlex < o.iRet && o.iRet < o.iRec, JSON.stringify([o.iSum, o.iFlex, o.iRet, o.iRec]));
+  ok('Summary order: Net Retained, then Flexible Cash Flow, then Reconciliation (last)', o.iSum < o.iRet && o.iRet < o.iFlex && o.iFlex < o.iRec, JSON.stringify([o.iSum, o.iRet, o.iFlex, o.iRec]));
   ok('Flexible Cash Flow = Gross Margin 6500 - Non-Liquid Savings 700 = 5800', o.flex === 5800, o.flex);
   ok('Net Retained = Non-Liquid Savings 700 + After Growth 5400 = 6100', o.ret === 6100 && o.afterMain === 5400, JSON.stringify([o.ret, o.afterMain]));
-  ok('under Flexible Cash Flow: the Gross Margin groups repeated (Reinvestment again), then After Growth as a plain row (5400)', o.reinv.length === 2 && o.reinv[1] > o.iFlex && o.reinv[1] < o.iAfterRows[1] && o.iAfterRows.length === 2 && o.iAfterRows[1] < o.iRet && o.afterSummary === 5400, JSON.stringify([o.reinv, o.iAfterRows, o.afterSummary]));
+  ok('under Flexible Cash Flow: the Gross Margin groups repeated (Reinvestment again), then After Growth as a plain row (5400)', o.reinv.length === 2 && o.reinv[1] > o.iFlex && o.reinv[1] < o.iAfterRows[1] && o.iAfterRows.length === 2 && o.iAfterRows[1] < o.iRec && o.afterSummary === 5400, JSON.stringify([o.reinv, o.iAfterRows, o.afterSummary]));
   ok('Flexible Cash Flow and Net Retained are styled like the After Growth line (net-val); Reconciliation like Decided Expenses (total-row, not a section header)', o.flexClass === o.afterClass && o.retClass === o.afterClass && /net-val/.test(o.afterClass) && /total-row/.test(o.recClass) && !/sec-hdr/.test(o.recClass), JSON.stringify([o.flexClass, o.retClass, o.afterClass, o.recClass]));
   ok('Untracked section still follows everything', o.iUntr > o.iRec, JSON.stringify([o.iUntr, o.iRec]));
 
