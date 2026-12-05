@@ -3068,21 +3068,23 @@ html.rw-tab-active #tab-row { z-index: 30; }
 //   base      Base Operations (-> Actionable Income)
 //   decided   Decided Expenses (with Uncategorized, makes up Total Expenses)
 //   gross     under Gross Margin: taken off it to reach Operating Margin (Reinvestment and Giving, by default)
-//   net       under Operating Margin: taken off it to reach Free Cash Flow (Liquid) (Non-Liquid Savings, by default)
-//   liquid    under Free Cash Flow (Liquid): shown for reference, feeds no total (Deployable Cash Pools, by default)
+//   net       under Operating Margin: taken off it to reach Free Cash Flow - Before Growth (Non-Liquid Savings, by default)
+//   growth    under Free Cash Flow - Before Growth: taken off it to reach Free Cash Flow - After Growth (none, by default)
+//   liquid    under Free Cash Flow - After Growth (Liquid Balances), the figure the Reconciliation is compared with: shown for reference, feeds no total (Deployable Cash Pools, by default)
 //   untracked shown at the bottom and never subtracted (every group nobody has placed)
 // The built-in placements below are only defaults: the user's own choices (Type = Category Group, Metric = "<section> Group",
 // Text = the group's name) replace them, in the "Manage Tags & Account Usage" popover.
 var CF_SECTIONS = [
   { key: 'dist', label: 'Distribution' }, { key: 'base', label: 'Base Operations' }, { key: 'decided', label: 'Decided Expenses' },
-  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Operating Margin' }, { key: 'liquid', label: 'Free Cash Flow (Liquid)' },
+  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Operating Margin' }, { key: 'growth', label: 'Free Cash Flow - Before Growth' },
+  { key: 'liquid', label: 'Free Cash Flow - After Growth (Liquid Balances)' },
   { key: 'untracked', label: 'Untracked' }
 ];
 var CF_SECTION_METRICS = {};
 // What is saved in the config database (the Metric of a Category Group row) is fixed, so renaming a section on screen
 // never orphans anyone's saved placements.
 var CF_SECTION_SAVED_AS = { dist: 'Distribution Group', base: 'Base Operations Group', decided: 'Decided Expenses Group', gross: 'Gross Margin Group',
-  net: 'Net Margin Group', liquid: 'Net Liquid Group', untracked: 'Untracked Group' };
+  net: 'Net Margin Group', growth: 'Before Growth Group', liquid: 'Net Liquid Group', untracked: 'Untracked Group' };
 CF_SECTIONS.forEach(function(x) { CF_SECTION_METRICS[x.key] = CF_SECTION_SAVED_AS[x.key]; });
 function cfSectionOf(metric) {
   var m = String(metric || '').trim().toLowerCase();
@@ -3164,7 +3166,7 @@ function applyGroupSections() {
   Object.keys(chosen).forEach(function(g) { place(g, chosen[g]); });
   CF_SECTION_GROUPS = lists;
   EXPENSE_GROUPS.length = 0;
-  ['dist', 'base', 'decided', 'gross', 'net'].forEach(function(k) { lists[k].forEach(function(g) { EXPENSE_GROUPS.push(g); }); });
+  ['dist', 'base', 'decided', 'gross', 'net', 'growth'].forEach(function(k) { lists[k].forEach(function(g) { EXPENSE_GROUPS.push(g); }); });
   DIST_GROUPS.length = 0;
   lists.dist.forEach(function(g) { DIST_GROUPS.push(g); });
 }
@@ -5503,8 +5505,11 @@ function renderTable(opts) {
   var netCashFlowVals = keys.map(function(_, idx) { return remainMarginVals[idx] - grossVals[idx]; });
   var avgNetCashFlow  = mean(netCashFlowVals);
 
-  var netVals = keys.map(function(_, idx) { return netCashFlowVals[idx] - nlsVals[idx]; });
+  var netVals = keys.map(function(_, idx) { return netCashFlowVals[idx] - nlsVals[idx]; });      // Free Cash Flow - Before Growth
   var avgNet  = mean(netVals);
+  var growthVals = sumGroups(SG.growth);            // the groups under Free Cash Flow - Before Growth
+  var afterGrowthVals = keys.map(function(_, idx) { return netVals[idx] - growthVals[idx]; });
+  var avgAfterGrowth  = mean(afterGrowthVals);
 
   // Helper: generate value cells
   // type: 'income' | 'group' | 'cat' | 'total-exp' | '' (non-clickable)
@@ -5769,9 +5774,14 @@ function renderTable(opts) {
     return out;
   };
 
-  // Net Liquid = Net Margin - Non-Liquid Savings
+  // Free Cash Flow - Before Growth = Operating Margin - the groups under it (Non-Liquid Savings, by default)
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="net-val"><td>Free Cash Flow (Liquid)</td>' + netValCells(netVals, avgNet, marginPctRef) + '</tr>';
+  html += '<tr class="net-val"><td>Free Cash Flow - Before Growth</td>' + netValCells(netVals, avgNet, marginPctRef) + '</tr>';
+
+  // The groups under it come off it, down to the figure the Reconciliation below is compared with
+  SG.growth.forEach(function(g) { html += cfGroupBlock(g, { section: 'growth', pct: marginPctRef, catPct: function() { return marginPctRef; } }); });
+  html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
+  html += '<tr class="net-val"><td>Free Cash Flow - After Growth (Liquid Balances)</td>' + netValCells(afterGrowthVals, avgAfterGrowth, marginPctRef) + '</tr>';
 
   SG.liquid.forEach(function(lg) {
     if (!otherGrpHasData(lg)) return;
@@ -5831,7 +5841,7 @@ function renderTable(opts) {
     var rcActualVals = keys.map(function(k) {
       return rcBalAt(k) - rcBalAt(rcPrevKey(k)) + (lwCancelOutThrough(k) - lwCancelOutThrough(rcPrevKey(k)));
     });
-    var rcGapVals    = keys.map(function(_, i) { return netVals[i] - rcActualVals[i]; });
+    var rcGapVals    = keys.map(function(_, i) { return afterGrowthVals[i] - rcActualVals[i]; });
 
     html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
     html += '<tr class="sec-hdr"><td>Reconciliation</td>' + emptyCells() + '</tr>';
@@ -15328,7 +15338,7 @@ function renderHome() {
     var pUncat = 0;
     for (var pui = 0; pui < pUncatList.length; pui++) pUncat += pUncatList[pui].amt;
     pTotalExp -= pUncat;
-    var pNonLiqSavings = pSum(pSG.net);
+    var pNonLiqSavings = pSum(pSG.net) + pSum(pSG.growth);
     plannedNetLiq = pIncome - pDist - pTotalExp - pGross - pNonLiqSavings;
   }
   var plannedLiqEl = document.getElementById('home-planned-liq-value');
@@ -16289,7 +16299,7 @@ function umSectionsHtml(ch) {
     if (usageKind(r) === 'cfsection' && g && names.indexOf(g) === -1) names.push(g);
   });
   var h = '<div class="um-sec" id="um-sec-cfsections"><div class="um-sec-t">Cash Flow sections</div>'
-    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin, and groups under <b>Operating Margin</b> are taken off that to reach Free Cash Flow (Liquid). Groups under <b>Free Cash Flow (Liquid)</b> and <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; Untracked ones are listed at the bottom.</div>';
+    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin, groups under <b>Operating Margin</b> are taken off that to reach Free Cash Flow - Before Growth, and groups under <b>Free Cash Flow - Before Growth</b> are taken off that to reach Free Cash Flow - After Growth, which the Reconciliation is compared with. Groups under <b>Free Cash Flow - After Growth</b> and <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; Untracked ones are listed at the bottom.</div>';
   names.sort(function(a, b) { return a.localeCompare(b); });
   names.forEach(function(g) {
     var cur = usageGroupSection(g), known = ch.groups.indexOf(g) !== -1;

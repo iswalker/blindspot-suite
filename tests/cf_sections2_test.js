@@ -38,12 +38,12 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     const labels = rows.map(r => r.cells[0].textContent.replace(/\s+/g, ' ').trim());
     const num = (label) => { const i = labels.findIndex(l => l.replace(/^[▶▼] /, '') === label); if (i < 0) return null; const t = rows[i].cells[1].textContent.replace(/\s+/g, ' ').replace(/\([^)]*%\)/g, '').trim(); const m = t.match(/(-?)\$([\d,]+(?:\.\d+)?)/); return m ? (m[1] ? -1 : 1) * parseFloat(m[2].replace(/,/g, '')) : null; };
     const at = (label) => labels.findIndex(l => l.replace(/^[▶▼] /, '') === label);
-    return { labels: labels.map(l => l.replace(/^[▶▼] /, '')), remaining: num('Remaining Income'), actionable: num('Actionable Income'), decided: num('Decided Expenses'), gross: num('Gross Margin'), net: num('Operating Margin'), liquid: num('Free Cash Flow (Liquid)'), at: { stock: at('Stock-Ups'), daily: at('Daily Flow'), grossHdr: at('Gross Margin'), netHdr: at('Operating Margin'), liqHdr: at('Free Cash Flow (Liquid)'), distHdr: at('Distribution'), remain: at('Remaining Income'), decHdr: at('Decided Expenses'), act: at('Actionable Income'), untr: at('Untracked'), total: at('Total Expenses') }, eg: EXPENSE_GROUPS.slice() };
+    return { labels: labels.map(l => l.replace(/^[▶▼] /, '')), remaining: num('Remaining Income'), actionable: num('Actionable Income'), decided: num('Decided Expenses'), gross: num('Gross Margin'), net: num('Operating Margin'), liquid: num('Free Cash Flow - Before Growth'), after: num('Free Cash Flow - After Growth (Liquid Balances)'), at: { stock: at('Stock-Ups'), daily: at('Daily Flow'), grossHdr: at('Gross Margin'), netHdr: at('Operating Margin'), liqHdr: at('Free Cash Flow - Before Growth'), afterHdr: at('Free Cash Flow - After Growth (Liquid Balances)'), distHdr: at('Distribution'), remain: at('Remaining Income'), decHdr: at('Decided Expenses'), act: at('Actionable Income'), untr: at('Untracked'), total: at('Total Expenses') }, eg: EXPENSE_GROUPS.slice() };
   }, placements);
 
   // baseline: Sep. Income 10000 - Taxes 1000 = Remaining 9000; Base 2000 -> Actionable 7000; Decided = Daily 500 (+ Stock-Ups when placed)
   let o = await run([]);
-  ok('default layout: Remaining 9000, Actionable 7000, Gross Margin 6500, Net Margin 6100, Net Liquid 5400', o.remaining === 9000 && o.actionable === 7000 && o.gross === 6500 && o.net === 6100 && o.liquid === 5400, JSON.stringify(o));
+  ok('default layout: Remaining 9000, Actionable 7000, Gross Margin 6500, Operating Margin 6100, Free Cash Flow Before and After Growth 5400', o.remaining === 9000 && o.actionable === 7000 && o.gross === 6500 && o.net === 6100 && o.liquid === 5400 && o.after === 5400, JSON.stringify(o));
   ok('default layout: Stock-Ups is Untracked (listed under the Untracked header, not subtracted)', o.at.untr > 0 && o.at.stock > o.at.untr, JSON.stringify(o.at));
 
   o = await run([['Stock-Ups', 'decided']]);
@@ -57,7 +57,11 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   o = await run([['Stock-Ups', 'net']]);
   ok('Net Margin: Net Margin untouched (6100), Net Liquid drops by it (5100), listed between them', o.net === 6100 && o.liquid === 5100 && o.at.stock > o.at.netHdr && o.at.stock < o.at.liqHdr, JSON.stringify([o.net, o.liquid, o.at]));
   o = await run([['Stock-Ups', 'liquid']]);
-  ok('Net Liquid: shown under it for reference, subtracts from nothing (5400)', o.liquid === 5400 && o.at.stock > o.at.liqHdr && (o.at.untr < 0 || o.at.stock < o.at.untr), JSON.stringify([o.liquid, o.at]));
+  ok('After Growth (the reference section): listed under the After Growth line, subtracts from nothing (5400 / 5400)', o.liquid === 5400 && o.after === 5400 && o.at.stock > o.at.afterHdr && (o.at.untr < 0 || o.at.stock < o.at.untr), JSON.stringify([o.liquid, o.after, o.at]));
+  o = await run([['Stock-Ups', 'growth']]);
+  ok('Before Growth: comes off Free Cash Flow - Before Growth (5400) to give After Growth (5100), listed between the two', o.liquid === 5400 && o.after === 5100 && o.at.stock > o.at.liqHdr && o.at.stock < o.at.afterHdr, JSON.stringify([o.liquid, o.after, o.at]));
+  o = await run([['Non-Liquid Savings', 'growth']]);
+  ok('moving Non-Liquid Savings under Before Growth: Before Growth becomes 6100 and After Growth 5400 (same bottom line)', o.net === 6100 && o.liquid === 6100 && o.after === 5400, JSON.stringify([o.net, o.liquid, o.after]));
 
   // built-in groups can move too
   o = await run([['Daily Flow', 'untracked']]);
@@ -88,8 +92,8 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   });
   ok('putting a group back where the built-in layout has it saves nothing, other moves save "<section> Group"', saved.a === 0 && saved.b2.join() === 'Untracked Group' && saved.c2 === 0 && saved.t.join() === 'Net Liquid Group' && saved.sec === 'liquid', JSON.stringify(saved));
 
-  const names = await page.evaluate(() => ({ labels: CF_SECTIONS.map(x => x.label), opts: (() => { const t = document.createElement('div'); t.innerHTML = umSectionsHtml({ groups: ['Some Group'] }); return [...t.querySelector('select').options].map(o => o.textContent); })(), saved: [CF_SECTION_METRICS.net, CF_SECTION_METRICS.liquid] }));
-  ok('sections are labelled Operating Margin and Free Cash Flow (Liquid) on screen, while saved rows keep their original Metric names', names.opts.join() === 'Distribution,Base Operations,Decided Expenses,Gross Margin,Operating Margin,Free Cash Flow (Liquid),Untracked' && names.saved.join() === 'Net Margin Group,Net Liquid Group', JSON.stringify(names));
+  const names = await page.evaluate(() => ({ labels: CF_SECTIONS.map(x => x.label), opts: (() => { const t = document.createElement('div'); t.innerHTML = umSectionsHtml({ groups: ['Some Group'] }); return [...t.querySelector('select').options].map(o => o.textContent); })(), saved: [CF_SECTION_METRICS.net, CF_SECTION_METRICS.liquid, CF_SECTION_METRICS.growth] }));
+  ok('sections are labelled Operating Margin and Free Cash Flow - Before / After Growth on screen, while saved rows keep their original Metric names', names.opts.join() === 'Distribution,Base Operations,Decided Expenses,Gross Margin,Operating Margin,Free Cash Flow - Before Growth,Free Cash Flow - After Growth (Liquid Balances),Untracked' && names.saved.join() === 'Net Margin Group,Net Liquid Group,Before Growth Group', JSON.stringify(names));
   ok('no page errors', errs.length === 0, errs.join('|'));
   console.log(fails ? fails + ' FAILED' : 'ALL PASS'); await b.close(); srv.close();
 })();
