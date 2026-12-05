@@ -3067,19 +3067,23 @@ html.rw-tab-active #tab-row { z-index: 30; }
 //   dist      Distribution: taken off Total Income first (-> Remaining Income)
 //   base      Base Operations (-> Actionable Income)
 //   decided   Decided Expenses (with Uncategorized, makes up Total Expenses)
-//   gross     under Gross Margin: taken off it to reach Net Margin (Reinvestment and Giving, by default)
-//   net       under Net Margin: taken off it to reach Net Liquid (Non-Liquid Savings, by default)
-//   liquid    under Net Liquid: shown for reference, feeds no total (Deployable Cash Pools, by default)
+//   gross     under Gross Margin: taken off it to reach Operating Margin (Reinvestment and Giving, by default)
+//   net       under Operating Margin: taken off it to reach Free Cash Flow (Liquid) (Non-Liquid Savings, by default)
+//   liquid    under Free Cash Flow (Liquid): shown for reference, feeds no total (Deployable Cash Pools, by default)
 //   untracked shown at the bottom and never subtracted (every group nobody has placed)
 // The built-in placements below are only defaults: the user's own choices (Type = Category Group, Metric = "<section> Group",
 // Text = the group's name) replace them, in the "Manage Tags & Account Usage" popover.
 var CF_SECTIONS = [
   { key: 'dist', label: 'Distribution' }, { key: 'base', label: 'Base Operations' }, { key: 'decided', label: 'Decided Expenses' },
-  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Net Margin' }, { key: 'liquid', label: 'Net Liquid' },
+  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Operating Margin' }, { key: 'liquid', label: 'Free Cash Flow (Liquid)' },
   { key: 'untracked', label: 'Untracked' }
 ];
 var CF_SECTION_METRICS = {};
-CF_SECTIONS.forEach(function(x) { CF_SECTION_METRICS[x.key] = x.label + ' Group'; });
+// What is saved in the config database (the Metric of a Category Group row) is fixed, so renaming a section on screen
+// never orphans anyone's saved placements.
+var CF_SECTION_SAVED_AS = { dist: 'Distribution Group', base: 'Base Operations Group', decided: 'Decided Expenses Group', gross: 'Gross Margin Group',
+  net: 'Net Margin Group', liquid: 'Net Liquid Group', untracked: 'Untracked Group' };
+CF_SECTIONS.forEach(function(x) { CF_SECTION_METRICS[x.key] = CF_SECTION_SAVED_AS[x.key]; });
 function cfSectionOf(metric) {
   var m = String(metric || '').trim().toLowerCase();
   for (var i = 0; i < CF_SECTIONS.length; i++) if (CF_SECTION_METRICS[CF_SECTIONS[i].key].toLowerCase() === m) return CF_SECTIONS[i].key;
@@ -5721,7 +5725,7 @@ function renderTable(opts) {
 
   // Net Margin = Gross Margin - the groups under it
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="net-val"><td>Net Margin</td>' + netValCells(netCashFlowVals, avgNetCashFlow, marginPctRef) + '</tr>';
+  html += '<tr class="net-val"><td>Operating Margin</td>' + netValCells(netCashFlowVals, avgNetCashFlow, marginPctRef) + '</tr>';
 
   // The groups under Net Margin (Non-Liquid Savings, by default); % of Remaining Income, like the margin rows around it
   SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', pct: marginPctRef, catPct: function() { return marginPctRef; } }); });
@@ -5767,7 +5771,7 @@ function renderTable(opts) {
 
   // Net Liquid = Net Margin - Non-Liquid Savings
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="net-val"><td>Net Liquid</td>' + netValCells(netVals, avgNet, marginPctRef) + '</tr>';
+  html += '<tr class="net-val"><td>Free Cash Flow (Liquid)</td>' + netValCells(netVals, avgNet, marginPctRef) + '</tr>';
 
   SG.liquid.forEach(function(lg) {
     if (!otherGrpHasData(lg)) return;
@@ -16285,7 +16289,7 @@ function umSectionsHtml(ch) {
     if (usageKind(r) === 'cfsection' && g && names.indexOf(g) === -1) names.push(g);
   });
   var h = '<div class="um-sec" id="um-sec-cfsections"><div class="um-sec-t">Cash Flow sections</div>'
-    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Net Margin, and groups under <b>Net Margin</b> are taken off that to reach Net Liquid. Groups under <b>Net Liquid</b> and <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; Untracked ones are listed at the bottom.</div>';
+    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin, and groups under <b>Operating Margin</b> are taken off that to reach Free Cash Flow (Liquid). Groups under <b>Free Cash Flow (Liquid)</b> and <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; Untracked ones are listed at the bottom.</div>';
   names.sort(function(a, b) { return a.localeCompare(b); });
   names.forEach(function(g) {
     var cur = usageGroupSection(g), known = ch.groups.indexOf(g) !== -1;
