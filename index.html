@@ -5675,7 +5675,7 @@ function renderTable(opts) {
       : '<span class="grp-arrow"></span> ';
     var out = '<tr class="data-row exp-group' + (isExp ? ' grp-bordered' : '') + '" data-group="' + gi + '">';
     out += '<td>' + arrow + cfGroupLabel(grp) + '</td>';
-    out += valCells(vals, avg, true, 'group', gi, undefined, o.pct);
+    out += valCells(vals, avg, !o.positive, 'group', gi, undefined, o.pct);      // o.positive: shown as an amount kept, not as spending
     out += '</tr>';
     var items = cats.map(function(cat, ci) {
       var cv = keys.map(function(k) { return ((d.catPivot[grp] || {})[cat] || {})[k] || 0; });
@@ -5686,7 +5686,7 @@ function renderTable(opts) {
       var it = items[i];
       out += '<tr class="cat-row' + (isExp ? ' cat-row-bordered' : '') + (i === items.length - 1 ? ' cat-row-last' : '') + '" data-group="' + gi + '" style="' + (isExp ? '' : 'display:none') + '">';
       out += '<td>' + it.cat + '</td>';
-      out += valCells(it.vals, it.avg, true, 'cat', gi, it.ci, o.catPct ? o.catPct(it.cat) : undefined);
+      out += valCells(it.vals, it.avg, !o.positive, 'cat', gi, it.ci, o.catPct ? o.catPct(it.cat) : undefined);
       out += '</tr>';
     }
     return out;
@@ -5801,6 +5801,10 @@ function renderTable(opts) {
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="sec-hdr sec-summary"><td>Summary</td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
+  // what it is made of: the groups under Operating Margin (shown as the amounts put away, so the rows add up) plus After Growth
+  SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', positive: true }); });
+  html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth (Liquid Balances)</td>'
+        + valCells(afterGrowthVals, avgAfterGrowth, false, '', undefined, undefined, marginPctRef) + '</tr>';
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Flexible Cash Flow</td>' + netValCells(flexibleVals, avgFlexible, marginPctRef) + '</tr>';
   // what comes off it again to reach After Growth: the groups under Gross Margin (repeated here, expanding together with the originals)
