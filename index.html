@@ -900,9 +900,9 @@ html.rw-tab-active #tab-row { z-index: 50; }
 .as-menu-clear { border-top: 1px solid #eee; margin-top: 4px; padding-top: 11px; color: #777; }
 .as-row:first-child { border-top: none; }
 .as-aname { font-size: 15px; color: #333; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.as-click { cursor: pointer; }
-.as-click:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
-.as-abal.cell-active, .as-gtotal.cell-active { box-shadow: 0 0 0 2px #e07b22; background: #fff9f0; border-radius: 4px; }
+.as-click { cursor: pointer; border-radius: 999px; transition: background-color .15s, box-shadow .15s; }
+.as-click:hover { background: #ebebe6; box-shadow: 0 0 0 4px #ebebe6; }
+.as-click.cell-active, .as-click.cell-active:hover { box-shadow: 0 0 0 4px #fff3e0, 0 0 0 5px #e07b22; background: #fff3e0; }
 .as-abal { font-size: 15px; font-weight: 600; color: #444; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .as-sync { font-size: 12px; color: #888; padding: 2px 14px 6px; }
 .as-sync:empty { display: none; }
@@ -4533,7 +4533,7 @@ function fetchYnabData(apiKey, budgetId) {
           if (!catIdAllTxns[catId])      catIdAllTxns[catId]      = {};
           if (!catIdAllTxns[catId][key]) catIdAllTxns[catId][key] = [];
           catIdAllTxns[catId][key].push({
-            account: acct, date: dispDate,
+            account: acct, acctId: t.account_id || '', date: dispDate,
             payee: s.payee_name || t.payee_name || '', memo: s.memo || t.memo || '',
             outflow: amt < 0 ? -amt : 0, inflow: amt > 0 ? amt : 0
           });
@@ -7789,7 +7789,8 @@ function updateSettingsGearAvailability(tab) {
 }
 
 function switchTab(tab) {
-  if (asPaneActive && tab !== 'acct-summary') { closeDetailPane(); asPaneActive = false; }
+  // Panels belong to the tab they were opened on: the transaction pane, a pinned Liquid Balances tooltip and the Change Drivers modal close
+  closeDetailPane(); hideLwTooltip(); closeLwDriverModal();
   state.activeTab = tab;
   localStorage.setItem('sel-tab', tab);
   var btns = document.querySelectorAll('.tab-btn');
@@ -8701,8 +8702,8 @@ function asSplitRows(accts) {
   accts.forEach(function(a) {
     if (haveData && asIsRoth(a) && a.group !== AS_UNASSIGNED && a.group !== 'Investments' && a.group !== AS_HIDDEN) {
       var c = asContribTotal(a.id);
-      out.push({ id: a.id, name: a.name, balance: c, group: a.group, note: 'contributions' });
-      out.push({ id: a.id, name: a.name, balance: a.balance - c, group: 'Investments', note: 'other than contributions', derived: true });
+      out.push({ id: a.id, name: a.name, balance: c, group: a.group, note: 'contributions', split: 'contrib' });
+      out.push({ id: a.id, name: a.name, balance: a.balance - c, group: 'Investments', note: 'other than contributions', derived: true, split: 'rest' });
     } else {
       out.push(a);
     }
@@ -8745,7 +8746,7 @@ function asApplySavings(accts) {
       if (a.id !== r.acctId || a.derived || a.note || a.group === 'Savings' || a.group === AS_HIDDEN) continue;
       var amt = Math.round(bal * 100) / 100;
       out[i] = Object.assign({}, a, { reserved: (a.reserved || 0) + amt });
-      added.push({ id: a.id, name: (d.catIdToName || {})[r.catId] || 'Savings', balance: amt, group: 'Savings', note: 'reserved in ' + a.name, derived: true });
+      added.push({ id: a.id, name: (d.catIdToName || {})[r.catId] || 'Savings', balance: amt, group: 'Savings', note: 'reserved in ' + a.name, derived: true, catId: r.catId });
       break;
     }
   });
@@ -8827,30 +8828,61 @@ function asSyncLoad() {
 function asSaveOpen() { localStorage.setItem('acct-summary-open', JSON.stringify(state.acctSummaryOpen)); }
 
 // The detail pane (bottom right, shared with Cash Flow) can show the transactions behind a number on this tab.
-var asPaneActive = false, asPaneRef = null;      // asPaneRef: { acct: id } or { grp: name } -- which number the pane is showing
+var asPaneActive = false, asPaneRef = null;      // asPaneRef: the data-ref of the number the pane is showing (a: account, a:id:contrib|rest, c: reserved category, g: group)
+// What makes a number on this tab clickable: its row's account, a Roth split half, or a reserved line's category.
+function asNumberAttrs(a) {
+  if (a.catId) return ' as-click" data-ref="c:' + escAttr(a.catId) + '" title="Show this category’s transactions';
+  if (a.split) return ' as-click" data-ref="a:' + escAttr(a.id) + ':' + a.split + '" title="Show this account’s ' + (a.split === 'contrib' ? '#contribution' : 'other') + ' transactions';
+  if (a.derived || a.note) return '';
+  return ' as-click" data-ref="a:' + escAttr(a.id) + '" title="Show this account’s transactions';
+}
+function asIsoOf(disp) { var p = String(disp || '').split('/'); return p.length === 3 ? p[2] + '-' + p[0] + '-' + p[1] : String(disp || ''); }
+function asTxnRowsOfAccounts(ids, keep) {
+  var d = state.data || {}, info = d.allAccountsInfo || {}, lists = d.acctTxnsList || {}, out = [];
+  ids.forEach(function(id) {
+    (lists[id] || []).forEach(function(t) {
+      if (keep && !keep(t)) return;
+      out.push({ iso: t.date || '', account: (info[id] || {}).name || id, payee: t.payee || '', memo: t.memo || '', amt: t.amount || 0 });
+    });
+  });
+  return out;
+}
+// Transactions filed under a category (all time), leaving out those in Hidden accounts -- which have no part in its Available here.
+function asTxnRowsOfCategory(catId) {
+  var months = ((state.data || {}).catIdAllTxns || {})[catId] || {}, out = [];
+  Object.keys(months).forEach(function(k) {
+    months[k].forEach(function(t) {
+      if (t.acctId && asGroupOf(t.acctId) === AS_HIDDEN) return;
+      out.push({ iso: asIsoOf(t.date), account: t.account || '', payee: t.payee || '', memo: t.memo || '', amt: (t.inflow || 0) - (t.outflow || 0) });
+    });
+  });
+  return out;
+}
+function asIsContribTxn(t) { return /#contribution/i.test(t.memo || '') || (t.subs || []).some(function(x) { return /#contribution/i.test(x.memo || ''); }); }
 // Opens (or, if it already shows this number, closes) the pane for a clicked number.
 function asToggleNumberPane(num) {
-  var open = asOpenAccounts();
-  if (num.classList.contains('as-abal')) {
-    var aid = num.getAttribute('data-id'), acct = open.filter(function(a) { return a.id === aid; })[0];
-    asPaneRef = { acct: aid };
-    asShowTxnPane(num, acct ? acct.name : aid, [aid], asFmtMoney(acct ? acct.balance : 0));
-  } else {
-    var gname = num.closest('.as-group').getAttribute('data-grp');
-    var members = open.filter(function(a) { return a.group === gname; }), sum = 0;
+  var ref = num.getAttribute('data-ref') || '', parts = ref.split(':'), open = asOpenAccounts();
+  asPaneRef = ref;
+  if (parts[0] === 'c') {
+    var cname = ((state.data || {}).catIdToName || {})[parts[1]] || 'Category';
+    var held = asApplySavings(asSplitRows(open)).filter(function(a) { return a.catId === parts[1]; })[0];
+    asShowTxnPane(num, cname + ' · reserved', asTxnRowsOfCategory(parts[1]), held ? 'Reserved ' + asFmtMoney(held.balance) : '', 'all time');
+  } else if (parts[0] === 'g') {
+    var gname = ref.slice(2), members = open.filter(function(a) { return a.group === gname; }), sum = 0;
     members.forEach(function(a) { sum += a.balance; });
-    asPaneRef = { grp: gname };
-    asShowTxnPane(num, gname, members.map(function(a) { return a.id; }), asFmtMoney(sum));
+    asShowTxnPane(num, gname, asTxnRowsOfAccounts(members.map(function(a) { return a.id; })), 'Balance ' + asFmtMoney(sum));
+  } else {
+    var aid = parts[1], acct = open.filter(function(a) { return a.id === aid; })[0], kind = parts[2];
+    var split = kind ? asSplitRows(open).filter(function(a) { return a.id === aid && a.split === kind; })[0] : null;
+    var keep = kind === 'contrib' ? asIsContribTxn : kind === 'rest' ? function(t) { return !asIsContribTxn(t); } : null;
+    asShowTxnPane(num, (acct ? acct.name : aid) + (kind ? ' · ' + (kind === 'contrib' ? 'contributions' : 'other than contributions') : ''), asTxnRowsOfAccounts([aid], keep),
+      'Balance ' + asFmtMoney(split ? split.balance : acct ? acct.balance : 0));
   }
 }
-function asShowTxnPane(el, title, ids, totalText) {
+function asShowTxnPane(el, title, all, totalText, sub) {
   if (activeCell === el) { closeDetailPane(); return; }
   if (activeCell) activeCell.classList.remove('cell-active');
   activeCell = el; el.classList.add('cell-active'); asPaneActive = true;
-  var d = state.data || {}, info = d.allAccountsInfo || {}, lists = d.acctTxnsList || {}, all = [];
-  ids.forEach(function(id) {
-    (lists[id] || []).forEach(function(t) { all.push({ iso: t.date || '', account: (info[id] || {}).name || id, payee: t.payee || '', memo: t.memo || '', amt: t.amount || 0 }); });
-  });
   all.sort(function(a, b) { return a.iso < b.iso ? 1 : a.iso > b.iso ? -1 : 0; });
   var LIMIT = 200, shown = all.slice(0, LIMIT), rows = '';
   if (!shown.length) rows = '<tr><td colspan="5" class="pane-empty">No transactions recorded.</td></tr>';
@@ -8863,9 +8895,9 @@ function asShowTxnPane(el, title, ids, totalText) {
       + '<td class="col-amount">' + fmtMoney(t.amt) + '</td></tr>';
   });
   document.getElementById('pane-title').textContent = title;
-  document.getElementById('pane-month').textContent = all.length > LIMIT ? 'latest ' + LIMIT + ' of ' + all.length : 'all time';
+  document.getElementById('pane-month').textContent = all.length > LIMIT ? 'latest ' + LIMIT + ' of ' + all.length : (sub || 'all time');
   document.getElementById('pane-tbody').innerHTML = rows;
-  document.getElementById('pane-total').textContent = totalText ? 'Balance ' + totalText : '';
+  document.getElementById('pane-total').textContent = totalText || '';
   document.getElementById('pane-count').textContent = shown.length + ' transaction' + (shown.length !== 1 ? 's' : '') + (all.length > LIMIT ? ' shown' : '');
   document.getElementById('detail-pane').style.display = 'flex';
 }
@@ -8908,7 +8940,7 @@ function renderAcctSummary() {
       +   '<span class="as-chev"></span>'
       +   '<span class="as-gname">' + escHtml(g) + (g === AS_HIDDEN ? '<span class="as-note"> \u00B7 not in the totals</span>' : '') + '</span>'
       +   '<span class="as-gcount">' + list.length + '</span>'
-      +   '<span class="as-gtotal as-click' + (total < 0 ? ' neg' : '') + '" title="Show the transactions behind this total">' + asFmtMoney(total) + '</span>'
+      +   '<span class="as-gtotal as-click' + (total < 0 ? ' neg' : '') + '" data-ref="g:' + escAttr(g) + '" title="Show the transactions behind this total">' + asFmtMoney(total) + '</span>'
       + '</button>'
       + '<div class="as-rows">'
       + list.map(function(a) {
@@ -8919,7 +8951,7 @@ function renderAcctSummary() {
             + (a.derived ? '<span class="as-chk-spacer"></span>' : '<input type="checkbox" class="as-chk" data-id="' + escAttr(a.id) + '"' + (sel ? ' checked' : '') + '>')
             + '<span class="as-aname" title="' + escAttr(label) + '">' + escHtml(a.name) + (a.note ? '<span class="as-note"> \u00B7 ' + escHtml(a.note) + '</span>' : '') + '</span>'
             + (a.reserved ? '<span class="as-reserved">' + asFmtMoney(a.reserved) + ' reserved</span>' : '')
-            + '<span class="as-abal' + (a.balance < 0 ? ' neg' : '') + ((a.derived || a.note) ? '' : ' as-click" data-id="' + escAttr(a.id) + '" title="Show this account\u2019s transactions') + '">' + asFmtMoney(a.balance) + '</span></label>';
+            + '<span class="as-abal' + (a.balance < 0 ? ' neg' : '') + asNumberAttrs(a) + '">' + asFmtMoney(a.balance) + '</span></label>';
         }).join('')
       + '</div></div>';
   });
@@ -8927,10 +8959,7 @@ function renderAcctSummary() {
   body.innerHTML = html;
   if (reopen) {
     var again = null;
-    body.querySelectorAll(reopen.acct ? '.as-abal.as-click' : '.as-group').forEach(function(n) {
-      if (reopen.acct && n.getAttribute('data-id') === reopen.acct) again = n;
-      if (reopen.grp && n.getAttribute('data-grp') === reopen.grp) again = n.querySelector('.as-gtotal');
-    });
+    body.querySelectorAll('.as-click').forEach(function(n) { if (n.getAttribute('data-ref') === reopen) again = n; });
     if (again) asToggleNumberPane(again); else closeDetailPane();
   }
   // drop selections for accounts that are no longer listed (closed, or data refreshed)
@@ -19675,6 +19704,14 @@ document.addEventListener('DOMContentLoaded', function() {
   // Close pane on Escape key
   document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') closeDetailPane();
+  });
+  // A click anywhere outside the pane closes it and takes the focus off the number it was opened from. The numbers that open
+  // (or, clicked again, close) a pane handle their own click, so they are left alone here.
+  document.addEventListener('click', function(e) {
+    var dp = document.getElementById('detail-pane');
+    if (!dp || dp.style.display !== 'flex' || dp.contains(e.target)) return;
+    if (e.target.closest('td.clickable, .as-click, .tithe-check')) return;
+    closeDetailPane();
   });
 
   enhanceAllSelects();
