@@ -92,6 +92,12 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     return { notSel, sel };
   });
   ok('each linked group says what it amounts to and where it comes off; warns when the account is not selected on Liquid Balances', /Base Operations: \$2,000\.00 available across 1 category/.test(st.notSel) && /Holding Checking under Exclude Budgeted Expenses \(on\)/.test(st.notSel) && /not selected on Liquid Balances/.test(st.notSel) && !/not selected/.test(st.sel), JSON.stringify(st));
+  const st2 = await page.evaluate(() => {
+    state.data.catAvailPivot = { 'Base Operations': { Rent: { '2026-10': 2000 } } }; state.data.otherCatAvailPivot = {};
+    state.lwSelectedAccounts = { 'ACCT-A': true }; renderUsageModal();
+    return [...document.querySelectorAll('.um-hold .um-hint')].map(e => e.textContent).join(' | ');
+  });
+  ok('says so when a linked group is one Cash Flow tracks (already part of remaining budgeted, so the total will not move) and when it is not', /already taking this off Liquid Balances/.test(st2) && /does not track this group/.test(st.sel), JSON.stringify([st2, st.sel]));
   console.log(JSON.stringify(pop));
   ok('the Holding key shows its linked groups under the account', pop.hasHold && pop.sels.join() === 'Base Operations', JSON.stringify(pop.sels));
   ok('the link rows are not also listed as separate Category groups rows', pop.asGroupRow === 1 && !pop.titles.some(t => /^Category groups$/.test(t)), JSON.stringify([pop.asGroupRow, pop.titles]));
