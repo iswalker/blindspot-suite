@@ -37,6 +37,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     res.linked = run([row('Base Operations Holding', 'Category Group', 'Base Operations'), row('Base Operations Holding', 'Category Group', 'Footprint Exposure')]);
     res.onlyFootprint = run([row('Base Operations Holding', 'Category Group', 'Footprint Exposure')]);
     res.dist = run([row('Distribution Holding', 'Category Group', 'Taxes'), row('Base Operations Holding', 'Category Group', 'Footprint Exposure')]);
+    res.taxUnderBase = run([row('Base Operations Holding', 'Category Group', 'Taxes')]);
     // reserves, with the toggles
     state.catConfig = base.concat([row('Base Operations Holding', 'Category Group', 'Base Operations'), row('Base Operations Holding', 'Category Group', 'Footprint Exposure'), row('Distribution Holding', 'Category Group', 'Taxes')]);
     applyGroupSections(); _lwHoldCache = null;
@@ -52,6 +53,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   ok('linked groups: Base Operations AND Footprint Exposure (an untracked group) both deduct from the key\'s account', JSON.stringify(out.linked['ACCT-A']) === JSON.stringify(['Base Operations/Rent:budget', 'Footprint Exposure/Insurance:budget']), JSON.stringify(out.linked));
   ok('a key with links takes exactly those groups (Base Operations is no longer assumed from the name)', JSON.stringify(out.onlyFootprint['ACCT-A']) === JSON.stringify(['Footprint Exposure/Insurance:budget']), JSON.stringify(out.onlyFootprint));
   ok('a linked group in the Cash Flow Distribution section counts under Exclude Distribution', JSON.stringify(out.dist['ACCT-B']) === JSON.stringify(['Taxes/Fed:dist']), JSON.stringify(out.dist));
+  ok('a group linked under Base Operations Holding counts under Exclude Budgeted Expenses even if Cash Flow has it in Distribution (Taxes)', JSON.stringify(out.taxUnderBase['ACCT-A']) === JSON.stringify(['Taxes/Fed:budget']), JSON.stringify(out.taxUnderBase));
   ok('reserves follow the toggles: none 0/0, budgeted 500/0, distribution 0/100, both 500/100', JSON.stringify([out.resNone, out.resBudget, out.resDist, out.resBoth]) === JSON.stringify([[0, 0], [500, 0], [0, 100], [500, 100]]), JSON.stringify([out.resNone, out.resBudget, out.resDist, out.resBoth]));
   ok('an untracked group that is not linked is never picked up (Credit Card Payments stays out)', !JSON.stringify(out.linked).includes('Credit Card'), JSON.stringify(out.linked));
   ok('link rows are not mistaken for Holding keys (rule count 2, Base Operations Holding account is ACCT-A)', out.count === 2 && JSON.stringify(out.baseIds) === JSON.stringify(['ACCT-A']), JSON.stringify([out.count, out.baseIds]));
@@ -79,6 +81,17 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     const d = usageDiff();
     return { hasHold: !!hold, sels, hint1, titles, asGroupRow, afterAdd, msgEmpty, ins: d.inserts.map(r => [r.metric, r.type, r.text]), dirty: !document.getElementById('um-save').disabled };
   });
+  const st = await page.evaluate(() => {
+    state.data.otherCatAvailPivot = { 'Base Operations': { Rent: { '2026-10': 2000 } } };
+    state.data.catAvailPivot = {}; state.data.allKeys = ['2026-09', '2026-10'];
+    state.lwExcludeBudgeted = true; state.lwSelectedAccounts = {};
+    renderUsageModal();
+    const notSel = [...document.querySelectorAll('.um-hold .um-hint')].map(e => e.textContent).join(' | ');
+    state.lwSelectedAccounts = { 'ACCT-A': true }; renderUsageModal();
+    const sel = [...document.querySelectorAll('.um-hold .um-hint')].map(e => e.textContent).join(' | ');
+    return { notSel, sel };
+  });
+  ok('each linked group says what it amounts to and where it comes off; warns when the account is not selected on Liquid Balances', /Base Operations: \$2,000\.00 available across 1 category/.test(st.notSel) && /Holding Checking under Exclude Budgeted Expenses \(on\)/.test(st.notSel) && /not selected on Liquid Balances/.test(st.notSel) && !/not selected/.test(st.sel), JSON.stringify(st));
   console.log(JSON.stringify(pop));
   ok('the Holding key shows its linked groups under the account', pop.hasHold && pop.sels.join() === 'Base Operations', JSON.stringify(pop.sels));
   ok('the link rows are not also listed as separate Category groups rows', pop.asGroupRow === 1 && !pop.titles.some(t => /^Category groups$/.test(t)), JSON.stringify([pop.asGroupRow, pop.titles]));
