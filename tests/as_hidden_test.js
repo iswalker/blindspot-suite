@@ -66,6 +66,33 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     return document.getElementById('as-body').textContent;
   });
   ok('with everything hidden the tab says why it is empty', /Show Hidden Accounts/.test(allHidden), allHidden);
+  // savings reserve: what Hidden accounts' transactions did to the category's Available doesn't count
+  const rsv = await page.evaluate(() => {
+    state.catConfig = [{ usedFor: 'Savings Reserve 1', type: 'Account', id: 'A1', assocCatIds: ['cat1'], text: 'A1' }];
+    state.data.catBalNow = { cat1: 800 };
+    state.data.catAcctNet = { cat1: { A3: -300, A1: -100 } };      // 300 of spending in A3 (and 100 in A1) sits inside that 800
+    state.data.catIdToName = { cat1: 'Rainy Day' };
+    state.acctGroupMap = { A1: 'Cash', A2: 'Savings', A3: 'Other', A4: 'Other' }; state.asShowHidden = true; renderAcctSummary();
+    const reservedOf = () => { const r = [...document.querySelectorAll('#as-body .as-row')].find(e => /Checking/.test(e.textContent)); const x = r && r.querySelector('.as-reserved'); return x ? x.textContent : ''; };
+    const visible = reservedOf();
+    state.acctGroupMap.A3 = 'Hidden'; renderAcctSummary();
+    return { visible, hidden: reservedOf() };
+  });
+  ok('a category\'s Available (savings reserve) leaves out transactions in Hidden accounts: 800 -> 1,100 once the 300 spent from the hidden account is not counted', /\$800\.00 reserved/.test(rsv.visible) && /\$1,100\.00 reserved/.test(rsv.hidden), JSON.stringify(rsv));
+
+  // "~" accounts are no longer left out by default, and the old unticking is undone once
+  const tilde = await page.evaluate(() => {
+    state.data.allAccountsInfo.P1 = { name: 'Pipeline~', balance: 700 };
+    state.asShowHidden = false; state.acctGroupMap = {}; state.data.catBalNow = {}; state.catConfig = [];
+    localStorage.removeItem('as-tilde-migrated'); delete state.asSelectedAccounts.P1; asFilterSig = '';
+    renderAcctSummary();
+    const fresh = [...document.querySelectorAll('#as-body .as-aname')].map(e => e.textContent).indexOf('Pipeline~') !== -1;
+    state.asSelectedAccounts.P1 = false; localStorage.removeItem('as-tilde-migrated'); asFilterSig = ''; renderAcctSummary();     // saved from the old default
+    const migrated = state.asSelectedAccounts.P1;
+    state.asSelectedAccounts.P1 = false; asFilterSig = ''; renderAcctSummary();                                                    // the user's own choice afterwards
+    return { fresh, migrated, kept: state.asSelectedAccounts.P1 };
+  });
+  ok('"Pipeline~" is listed like any account; an old saved unticking is undone once, and later choices stick', tilde.fresh && tilde.migrated === true && tilde.kept === false, JSON.stringify(tilde));
   const server = require('../lib/schema.js').ACCOUNT_GROUPS;
   ok('the database accepts Hidden as an account group', server.indexOf('Hidden') !== -1, server.join());
   ok('no page errors', errs.length === 0, errs.join('|'));

@@ -19,7 +19,7 @@ const json = (data) => ({ status: 200, contentType: 'application/json', body: JS
     if (/\/months\/\d{4}-\d{2}-01/.test(u)) return r.fulfill(json({ month: { categories: [
       { id: 'c1', budgeted: 1000000, activity: -700000, balance: 300000 }, { id: 'c2', budgeted: 2000000, activity: 0, balance: 2000000 }, { id: 'c3', budgeted: 0, activity: 0, balance: 5000 }] } }));
     if (/\/months$/.test(u)) return r.fulfill(json({ months: [{ month: '2026-10-01', budgeted: 3000000 }] }));
-    if (/\/transactions/.test(u)) return r.fulfill(json({ transactions: [] }));
+    if (/\/transactions/.test(u)) return r.fulfill(json({ transactions: [{ id: 't1', date: '2026-10-05', amount: -300000, account_id: 'AH', account_name: 'Elsewhere', category_id: 'c2', category_name: 'Insurance', payee_name: 'P', memo: '', deleted: false, flag_color: null, subtransactions: [] }, { id: 't2', date: '2026-09-02', amount: 50000, account_id: 'AH', account_name: 'Elsewhere', category_id: 'c2', category_name: 'Insurance', payee_name: 'P', memo: '', deleted: false, flag_color: null, subtransactions: [] }] }));
     if (/\/accounts/.test(u)) return r.fulfill(json({ accounts: [] }));
     return r.fulfill(json({}));
   });
@@ -33,6 +33,8 @@ const json = (data) => ({ status: 200, contentType: 'application/json', body: JS
   console.log(JSON.stringify(out));
   ok('tracked groups keep their Available in catAvailPivot (and only those)', out.tracked.indexOf('Base Operations') !== -1 && out.tracked.indexOf('Footprint Exposure') === -1, JSON.stringify(out.tracked));
   ok('an untracked group\'s Available is kept apart, ready for a Holding key to link it (2000 for Footprint Exposure)', /"Footprint Exposure":\{"Insurance":\{"2026-10":2000\}\}/.test(out.other) && !/Hidden/.test(out.other), out.other);
+  const net = await page.evaluate(() => JSON.stringify((state.data || {}).catAcctNet || null));
+  ok('the data build keeps each account\'s net activity per category, all time (-300 + 50 for Insurance in account AH)', /"c2":\{"AH":-250\}/.test(net), net);
   const eff = await page.evaluate(() => {
     state.catConfig = [{ usedFor: 'Base Operations Holding', type: 'Account', id: 'ACCT-A', assocCatIds: [] }, { usedFor: 'Base Operations Holding', type: 'Category Group', id: 'Footprint Exposure' }];
     _lwHoldCache = null; state.lwExcludeBudgeted = true;
