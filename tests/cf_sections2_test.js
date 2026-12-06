@@ -64,6 +64,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   o = await run([['Non-Liquid Savings', 'growth']]);
   ok('moving Non-Liquid Savings under Before Growth: Before Growth becomes 6100 and After Growth 5400 (same bottom line)', o.net === 6100 && o.liquid === 6100 && o.after === 5400, JSON.stringify([o.net, o.liquid, o.after]));
 
+  ok('Ready to Assign is laid out like the Decided Expenses row (total-row), not as a boxed line', await page.evaluate(() => { const r = [...document.querySelectorAll('#main-table tbody tr')]; const cls = (l) => (r.find(x => x.cells[0].textContent.trim() === l) || {}).className; return cls('Ready to Assign') === cls('Decided Expenses') && /total-row/.test(cls('Ready to Assign')); }));
   // Deployable Cash Pools sits under After Growth by default: it comes off to give Ready to Assign
   o = await run([], true);
   ok('Deployable Cash Pools (300) is listed under Free Cash Flow - After Growth and comes off it: After Growth 5400, Ready to Assign 5100', o.after === 5400 && o.ready === 5100 && o.labels.indexOf('Deployable Cash Pools') > o.at.afterHdr && o.labels.indexOf('Deployable Cash Pools') < o.at.readyHdr, JSON.stringify([o.after, o.ready, o.labels.slice(o.at.afterHdr - 1, o.at.readyHdr + 2)]));
