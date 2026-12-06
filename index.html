@@ -5815,7 +5815,7 @@ function renderTable(opts) {
   // The groups under it come off it, down to Ready to Assign (the figure the Reconciliation below is compared with)
   SG.liquid.forEach(function(g) { html += cfGroupBlock(g, { section: 'liquid', pct: marginPctRef, catPct: function() { return marginPctRef; } }); });
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="net-val"><td>Ready to Assign</td>' + netValCells(readyVals, avgReady, marginPctRef) + '</tr>';
+  html += '<tr class="total-row"><td>Ready to Assign</td>' + valCells(readyVals, avgReady, false) + '</tr>';      // laid out like the Decided Expenses row
 
   // ---- Summary ----
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
