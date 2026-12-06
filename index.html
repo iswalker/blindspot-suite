@@ -7824,7 +7824,8 @@ function switchTab(tab) {
 // Rules are evaluated in order; the first match wins.
 // Holding rules come from "<name> Holding" rows in the Config workbook, whose ID column
 // carries the target Account ID. A key can also link whole category groups (Category Group rows with the same name, set in
-// Manage Tags & Account Usage); with links, only those groups are matched. A matched category sits behind Exclude Distribution when its
+// Manage Tags & Account Usage); with links, only those groups are matched. Groups linked to a key with "Distribution" in its name sit behind Exclude
+// Distribution, groups linked to any other key behind Exclude Budgeted Expenses. Otherwise a matched category sits behind Exclude Distribution when its
 // own YNAB group is one of DIST_GROUPS (the same groups the Cash Flow tab's Distribution
 // section reads from) -- every other Holding match is governed by Exclude Budgeted Expenses.
 
@@ -7869,6 +7870,7 @@ function lwHoldingMap() {
       groups: linked[cfg.usedFor.trim().toLowerCase()] || null,
       match:  cfg.usedFor.replace(/ Holding$/, '').trim()
     });
+    rules[rules.length - 1].linkScope = /distribution/i.test(rules[rules.length - 1].match) ? 'dist' : 'budget';      // what its linked groups count under
   }
   // catAvailPivot is keyed by name, so resolve "group||category" back to a category ID
   var idFor = {};
@@ -7908,7 +7910,9 @@ function lwHoldingMap() {
       }
       // Exactly one rule claims each category, so a balance is never deducted twice
       if (!best) continue;
-      var scope = DIST_GROUPS.indexOf(grp) !== -1 ? 'dist' : 'budget';
+      // A group the key links by name counts under the toggle the key stands for (a "Distribution" key: Exclude Distribution;
+      // any other, such as Base Operations Holding: Exclude Budgeted Expenses), whatever Cash Flow section the group is in.
+      var scope = (bestTier === 1 && best.groups) ? best.linkScope : (DIST_GROUPS.indexOf(grp) !== -1 ? 'dist' : 'budget');
       if (!map[best.acctId]) map[best.acctId] = [];
       map[best.acctId].push({ grp: grp, cat: cat, scope: scope });
     }
@@ -16422,6 +16426,22 @@ function umRulesHtml(ch) {
 }
 // Liquid Balances: the category groups whose leftover Available is deducted from the account(s) of a "<name> Holding" key.
 // Groups in the Cash Flow Distribution section fall under Exclude Distribution, the rest under Exclude Budgeted Expenses.
+// What a linked group amounts to right now, so it is clear why it does or doesn't move Liquid Balances.
+function umHoldingStatus(group, keyRow) {
+  var d = state.data || {}, pv = d.catAvailPivot && d.catAvailPivot[group] ? d.catAvailPivot[group] : (d.otherCatAvailPivot || {})[group];
+  var keys = d.allKeys || [], mk = keys.length ? keys[keys.length - 1] : '';
+  if (!pv) return '<b>' + escHtml(group) + '</b>: no categories with money in it were found in the loaded YNAB data (refresh the data if this group is new).';
+  var total = 0, n = 0;
+  Object.keys(pv).forEach(function(c) { var av = (pv[c] || {})[mk] || 0; if (av > 0.005) { total += av; n++; } });
+  var acct = usageIds(keyRow)[0], info = (d.allAccountsInfo || {})[acct], dist = /distribution/i.test(keyRow.metric);
+  var on = dist ? state.lwExcludeDistribution : state.lwExcludeBudgeted;
+  var selected = !!(state.lwSelectedAccounts || {})[acct];
+  var msg = '<b>' + escHtml(group) + '</b>: ' + fmtAbs(total) + ' available across ' + n + ' categor' + (n === 1 ? 'y' : 'ies') + ' this month \u00B7 comes off ' + (info ? escHtml(info.name) : 'the account chosen above')
+    + ' under ' + (dist ? 'Exclude Distribution' : 'Exclude Budgeted Expenses') + ' (' + (on ? 'on' : 'currently OFF') + ')';
+  if (!acct) msg += ' \u00B7 \u26A0 no account is chosen for this key';
+  else if (!selected) msg += ' \u00B7 \u26A0 that account is not selected on Liquid Balances, so it changes nothing there';
+  return msg + '.';
+}
 function umHoldingGroupsHtml(ch, r) {
   var mt = String(r.metric || '').trim().toLowerCase();
   var links = usageWork.filter(function(x) { return usageKind(x) === 'holdgroup' && String(x.metric || '').trim().toLowerCase() === mt; });
@@ -16430,9 +16450,11 @@ function umHoldingGroupsHtml(ch, r) {
     h += '<span class="um-tag"><select class="um-in" data-key="' + escAttr(x._key) + '" data-f="text" aria-label="' + escAttr(r.metric) + ' category group">' + umGroupOptions(ch, x.text) + '</select>'
       + '<button type="button" class="um-x" data-act="del" data-key="' + escAttr(x._key) + '" title="Remove this group">&times;</button></span>';
   });
+  var status = links.map(function(x) { return x.text ? umHoldingStatus(x.text, r) : ''; }).filter(Boolean);
   h += '<button type="button" class="um-btn um-add" data-act="add-holdgroup" data-key="' + escAttr(r._key) + '">+ Add category group</button></div>'
+    + status.map(function(t) { return '<div class="um-hint">' + t + '</div>'; }).join('')
     + '<div class="um-hint">' + (links.length
-      ? 'Each of these groups\u2019 leftover Available is deducted from this account on Liquid Balances: under Exclude Distribution for groups in the Cash Flow Distribution section, otherwise under Exclude Budgeted Expenses.'
+      ? 'Each of these groups\u2019 leftover Available is deducted from this account on Liquid Balances, under ' + (/distribution/i.test(r.metric) ? 'Exclude Distribution.' : 'Exclude Budgeted Expenses.')
       : 'None linked, so categories are matched by this key\u2019s name (\u201c' + escHtml(String(r.metric).replace(/ Holding$/i, '')) + '\u201d). Link groups to choose them yourself.') + '</div></div>';
   return h;
 }
