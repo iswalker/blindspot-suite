@@ -17,12 +17,13 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   await page.goto('http://localhost:8863/'); await page.waitForTimeout(900);
 
   // Income 10,000 every month; Daily Flow 500; Stock-Ups 300 (Sep) / 200 (Oct); a stand-in group "Pool" shown under Net Liquid.
-  const run = (placements) => page.evaluate((placements) => {
+  const run = (placements, withPool) => page.evaluate(([placements, withPool]) => {
     const keys = ['2026-09', '2026-10'], piv = (o) => { const r = {}; keys.forEach((k, i) => { r[k] = o[i]; }); return r; };
     state.catConfig = (state.catConfig || []).filter(c => !(c.type === 'Category Group' && cfSectionOf(c.usedFor)));
     placements.forEach(([g, key]) => state.catConfig.push({ usedFor: CF_SECTION_METRICS[key], type: 'Category Group', id: g }));
     applyGroupSections();
     const all = { 'Daily Flow': ['Food', [500, 500]], 'Stock-Ups': ['Costco', [300, 200]], 'Taxes': ['Fed', [1000, 1000]], 'Base Operations': ['Rent', [2000, 2000]], 'Non-Liquid Savings': ['Roth', [700, 700]], 'Margin Reinvestment': ['Stocks', [400, 400]] };
+    if (withPool) all['Deployable Cash Pools'] = ['Pool', [300, 300]];
     const gp = {}, cp = {}, ac = {}, ogp = {}, ocp = {}, oac = {};
     Object.keys(all).forEach(g => {
       const [c, v] = all[g];
@@ -38,12 +39,12 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     const labels = rows.map(r => r.cells[0].textContent.replace(/\s+/g, ' ').trim());
     const num = (label) => { const i = labels.findIndex(l => l.replace(/^[▶▼] /, '') === label); if (i < 0) return null; const t = rows[i].cells[1].textContent.replace(/\s+/g, ' ').replace(/\([^)]*%\)/g, '').trim(); const m = t.match(/(-?)\$([\d,]+(?:\.\d+)?)/); return m ? (m[1] ? -1 : 1) * parseFloat(m[2].replace(/,/g, '')) : null; };
     const at = (label) => labels.findIndex(l => l.replace(/^[▶▼] /, '') === label);
-    return { labels: labels.map(l => l.replace(/^[▶▼] /, '')), remaining: num('Remaining Income'), actionable: num('Actionable Income'), decided: num('Decided Expenses'), gross: num('Gross Margin'), net: num('Operating Margin (EBIT)'), liquid: num('Free Cash Flow - Before Growth'), after: num('Free Cash Flow - After Growth (Ready to Assign)'), at: { stock: at('Stock-Ups'), daily: at('Daily Flow'), grossHdr: at('Gross Margin'), netHdr: at('Operating Margin (EBIT)'), liqHdr: at('Free Cash Flow - Before Growth'), afterHdr: at('Free Cash Flow - After Growth (Ready to Assign)'), distHdr: at('Distribution'), remain: at('Remaining Income'), decHdr: at('Decided Expenses'), act: at('Actionable Income'), untr: at('Untracked'), total: at('Total Expenses') }, eg: EXPENSE_GROUPS.slice() };
-  }, placements);
+    return { labels: labels.map(l => l.replace(/^[▶▼] /, '')), remaining: num('Remaining Income'), actionable: num('Actionable Income'), decided: num('Decided Expenses'), gross: num('Gross Margin'), net: num('Operating Margin (EBIT)'), liquid: num('Free Cash Flow - Before Growth'), after: num('Free Cash Flow - After Growth'), ready: num('Ready to Assign'), at: { stock: at('Stock-Ups'), daily: at('Daily Flow'), grossHdr: at('Gross Margin'), netHdr: at('Operating Margin (EBIT)'), liqHdr: at('Free Cash Flow - Before Growth'), afterHdr: at('Free Cash Flow - After Growth'), readyHdr: at('Ready to Assign'), distHdr: at('Distribution'), remain: at('Remaining Income'), decHdr: at('Decided Expenses'), act: at('Actionable Income'), untr: at('Untracked'), total: at('Total Expenses') }, eg: EXPENSE_GROUPS.slice() };
+  }, [placements, withPool]);
 
   // baseline: Sep. Income 10000 - Taxes 1000 = Remaining 9000; Base 2000 -> Actionable 7000; Decided = Daily 500 (+ Stock-Ups when placed)
   let o = await run([]);
-  ok('default layout: Remaining 9000, Actionable 7000, Gross Margin 6500, Operating Margin (EBIT) 6100, Free Cash Flow Before and After Growth 5400', o.remaining === 9000 && o.actionable === 7000 && o.gross === 6500 && o.net === 6100 && o.liquid === 5400 && o.after === 5400, JSON.stringify(o));
+  ok('default layout: Remaining 9000, Actionable 7000, Gross Margin 6500, Operating Margin (EBIT) 6100, Free Cash Flow Before and After Growth 5400', o.remaining === 9000 && o.actionable === 7000 && o.gross === 6500 && o.net === 6100 && o.liquid === 5400 && o.after === 5400 && o.ready === 5400, JSON.stringify(o));
   ok('default layout: Stock-Ups is Untracked (listed under the Untracked header, not subtracted)', o.at.untr > 0 && o.at.stock > o.at.untr, JSON.stringify(o.at));
 
   o = await run([['Stock-Ups', 'decided']]);
@@ -57,11 +58,19 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   o = await run([['Stock-Ups', 'net']]);
   ok('Net Margin: Net Margin untouched (6100), Net Liquid drops by it (5100), listed between them', o.net === 6100 && o.liquid === 5100 && o.at.stock > o.at.netHdr && o.at.stock < o.at.liqHdr, JSON.stringify([o.net, o.liquid, o.at]));
   o = await run([['Stock-Ups', 'liquid']]);
-  ok('After Growth (the reference section): listed under the After Growth line, subtracts from nothing (5400 / 5400)', o.liquid === 5400 && o.after === 5400 && o.at.stock > o.at.afterHdr && (o.at.untr < 0 || o.at.stock < o.at.untr), JSON.stringify([o.liquid, o.after, o.at]));
+  ok('under After Growth: listed between After Growth (5400) and Ready to Assign, which is After Growth less it (5100)', o.liquid === 5400 && o.after === 5400 && o.ready === 5100 && o.at.stock > o.at.afterHdr && o.at.stock < o.at.readyHdr, JSON.stringify([o.liquid, o.after, o.ready, o.at]));
   o = await run([['Stock-Ups', 'growth']]);
   ok('Before Growth: comes off Free Cash Flow - Before Growth (5400) to give After Growth (5100), listed between the two', o.liquid === 5400 && o.after === 5100 && o.at.stock > o.at.liqHdr && o.at.stock < o.at.afterHdr, JSON.stringify([o.liquid, o.after, o.at]));
   o = await run([['Non-Liquid Savings', 'growth']]);
   ok('moving Non-Liquid Savings under Before Growth: Before Growth becomes 6100 and After Growth 5400 (same bottom line)', o.net === 6100 && o.liquid === 6100 && o.after === 5400, JSON.stringify([o.net, o.liquid, o.after]));
+
+  // Deployable Cash Pools sits under After Growth by default: it comes off to give Ready to Assign
+  o = await run([], true);
+  ok('Deployable Cash Pools (300) is listed under Free Cash Flow - After Growth and comes off it: After Growth 5400, Ready to Assign 5100', o.after === 5400 && o.ready === 5100 && o.labels.indexOf('Deployable Cash Pools') > o.at.afterHdr && o.labels.indexOf('Deployable Cash Pools') < o.at.readyHdr, JSON.stringify([o.after, o.ready, o.labels.slice(o.at.afterHdr - 1, o.at.readyHdr + 2)]));
+  const rec = await page.evaluate(() => [...document.querySelectorAll('#main-table tbody tr')].map(r => r.cells[0].textContent.replace(/\s+/g, ' ').trim()).filter(t => /Deployable Cash Pools/.test(t)));
+  ok('the Reconciliation covers it as a tracked group (assigned vs spend), with no separate transfers line', rec.some(t => /assigned vs spend/.test(t)) && !rec.some(t => /transfers in\/out/i.test(t)), JSON.stringify(rec));
+  o = await run([['Deployable Cash Pools', 'untracked']], true);
+  ok('moved to Untracked it no longer comes off (Ready to Assign 5400)', o.ready === 5400 && o.after === 5400, JSON.stringify([o.after, o.ready]));
 
   // built-in groups can move too
   o = await run([['Daily Flow', 'untracked']]);
@@ -93,7 +102,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   ok('putting a group back where the built-in layout has it saves nothing, other moves save "<section> Group"', saved.a === 0 && saved.b2.join() === 'Untracked Group' && saved.c2 === 0 && saved.t.join() === 'Net Liquid Group' && saved.sec === 'liquid', JSON.stringify(saved));
 
   const names = await page.evaluate(() => ({ labels: CF_SECTIONS.map(x => x.label), opts: (() => { const t = document.createElement('div'); t.innerHTML = umSectionsHtml({ groups: ['Some Group'] }); return [...t.querySelector('select').options].map(o => o.textContent); })(), saved: [CF_SECTION_METRICS.net, CF_SECTION_METRICS.liquid, CF_SECTION_METRICS.growth] }));
-  ok('sections are labelled Operating Margin (EBIT) and Free Cash Flow - Before / After Growth on screen, while saved rows keep their original Metric names', names.opts.join() === 'Distribution,Base Operations,Decided Expenses,Gross Margin,Operating Margin (EBIT),Free Cash Flow - Before Growth,Free Cash Flow - After Growth (Ready to Assign),Untracked' && names.saved.join() === 'Net Margin Group,Net Liquid Group,Before Growth Group', JSON.stringify(names));
+  ok('sections are labelled Operating Margin (EBIT) and Free Cash Flow - Before / After Growth on screen, while saved rows keep their original Metric names', names.opts.join() === 'Distribution,Base Operations,Decided Expenses,Gross Margin,Operating Margin (EBIT),Free Cash Flow - Before Growth,Free Cash Flow - After Growth,Untracked' && names.saved.join() === 'Net Margin Group,Net Liquid Group,Before Growth Group', JSON.stringify(names));
   ok('no page errors', errs.length === 0, errs.join('|'));
   console.log(fails ? fails + ' FAILED' : 'ALL PASS'); await b.close(); srv.close();
 })();

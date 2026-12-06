@@ -40,7 +40,7 @@ let CFG = [row(1, 'Usage Migrated', 'Marker', ''), row(2, 'Messup', 'Tag', '#oop
 
   let o = await render(true); console.log(JSON.stringify(o));
   ok('config row reached state.catConfig', o.cfg.indexOf('Decided Expenses Group=Stock-Ups') !== -1, JSON.stringify(o.cfg));
-  ok('Stock-Ups joins the tracked groups, listed with the other Decided Expenses groups', o.eg.length === 13 && o.eg.indexOf('Stock-Ups') === o.eg.indexOf('Business') + 1 && o.eg.indexOf('Taxes') === 0, o.eg.join('|'));
+  ok('Stock-Ups joins the tracked groups, listed with the other Decided Expenses groups', o.eg.length === 14 && o.eg.indexOf('Stock-Ups') === o.eg.indexOf('Business') + 1 && o.eg.indexOf('Taxes') === 0, o.eg.join('|'));
   ok('Stock-Ups row sits in the Decided Expenses section, after the Decided Expenses total', o.decided >= 0 && o.stock > o.decided && (o.base < 0 || o.stock < o.base || o.base < o.decided), JSON.stringify([o.decided, o.stock, o.base]));
   ok('Decided Expenses total includes Stock-Ups (500 + 300 = 800 in Sep)', o.dcells && /800/.test(o.dcells[0]), JSON.stringify(o.dcells));
   ok('Stock-Ups shows its own amounts', o.scells && /300/.test(o.scells[0]) && /200/.test(o.scells[1]), JSON.stringify(o.scells));
@@ -48,7 +48,7 @@ let CFG = [row(1, 'Usage Migrated', 'Marker', ''), row(2, 'Messup', 'Tag', '#oop
   // not mapped: back in Untracked and out of the total
   await page.evaluate(() => { state.catConfig = state.catConfig.filter(c => !(c.type === 'Category Group' && /decided expenses group/i.test(c.usedFor))); });
   o = await render(false);
-  ok('unmapped: EXPENSE_GROUPS back to the 12 built-in', o.eg.length === 12 && o.dist.length === 3, o.eg.length + '/' + o.dist.length);
+  ok('unmapped: EXPENSE_GROUPS back to the 13 built-in', o.eg.length === 13 && o.dist.length === 3, o.eg.length + '/' + o.dist.length);
   ok('unmapped: Decided Expenses total excludes it (500)', o.dcells && /500/.test(o.dcells[0]) && !/800/.test(o.dcells[0]), JSON.stringify(o.dcells));
   ok('unmapped: group lands under Untracked', o.other >= 0 && o.stock > o.other, JSON.stringify([o.other, o.stock]));
 
