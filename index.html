@@ -3100,8 +3100,8 @@ html.rw-col-dragging .runway-rowdrop { display: block; }
 //   dist      Distribution: taken off Total Income first (-> Remaining Income)
 //   base      Base Operations (-> Actionable Income)
 //   decided   Decided Expenses (with Uncategorized, makes up Total Expenses)
-//   gross     under Gross Margin: taken off it to reach Operating Margin (EBIT) (Reinvestment and Giving, by default)
-//   net       under Operating Margin (EBIT): taken off it to reach Free Cash Flow - Before Growth (Non-Liquid Savings, by default)
+//   gross     under Gross Margin: taken off it to reach Operating Margin (Reinvestment and Giving, by default)
+//   net       under Operating Margin: taken off it to reach Free Cash Flow - Before Growth (Non-Liquid Savings, by default)
 //   growth    under Free Cash Flow - Before Growth: taken off it to reach Free Cash Flow - After Growth (none, by default)
 //   liquid    under Free Cash Flow - After Growth: taken off it to reach Ready to Assign, the figure the Reconciliation is compared with (Deployable Cash Pools, by default)
 //   untracked shown at the bottom, for reference, and never subtracted (every group nobody has placed)
@@ -3109,7 +3109,7 @@ html.rw-col-dragging .runway-rowdrop { display: block; }
 // Text = the group's name) replace them, in the "Manage Tags & Account Usage" popover.
 var CF_SECTIONS = [
   { key: 'dist', label: 'Distribution' }, { key: 'base', label: 'Base Operations' }, { key: 'decided', label: 'Decided Expenses' },
-  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Operating Margin (EBIT)' }, { key: 'growth', label: 'Free Cash Flow - Before Growth' },
+  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Operating Margin' }, { key: 'growth', label: 'Free Cash Flow - Before Growth' },
   { key: 'liquid', label: 'Free Cash Flow - After Growth' },
   { key: 'untracked', label: 'Untracked' }
 ];
@@ -5605,8 +5605,8 @@ function renderTable(opts) {
   var avgAfterGrowth  = mean(afterGrowthVals);
   var readyVals = keys.map(function(_, idx) { return afterGrowthVals[idx] - sumGroups(SG.liquid)[idx]; });      // Ready to Assign: After Growth less the groups under it
   var avgReady  = mean(readyVals);
-  // Summary: Flexible Cash Flow = Gross Margin less the groups under Operating Margin (EBIT) and under Free Cash Flow - Before Growth;
-  // Net Retained = the groups under Operating Margin (EBIT) (what was put away) plus Free Cash Flow - After Growth (what was left liquid)
+  // Summary: Flexible Cash Flow = Gross Margin less the groups under Operating Margin and under Free Cash Flow - Before Growth;
+  // Net Retained = the groups under Operating Margin (what was put away) plus Free Cash Flow - After Growth (what was left liquid)
   var flexibleVals = keys.map(function(_, idx) { return remainMarginVals[idx] - nlsVals[idx] - growthVals[idx]; });
   var avgFlexible  = mean(flexibleVals);
   var retainedVals = keys.map(function(_, idx) { return nlsVals[idx] + afterGrowthVals[idx]; });
@@ -5831,7 +5831,7 @@ function renderTable(opts) {
 
   // Net Margin = Gross Margin - the groups under it
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="net-val"><td>Operating Margin (EBIT)</td>' + netValCells(netCashFlowVals, avgNetCashFlow, marginPctRef) + '</tr>';
+  html += '<tr class="net-val"><td>Operating Margin</td>' + netValCells(netCashFlowVals, avgNetCashFlow, marginPctRef) + '</tr>';
 
   // The groups under Net Margin (Non-Liquid Savings, by default); % of Remaining Income, like the margin rows around it
   SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', pct: marginPctRef, catPct: function() { return marginPctRef; } }); });
@@ -5875,7 +5875,7 @@ function renderTable(opts) {
     return out;
   };
 
-  // Free Cash Flow - Before Growth = Operating Margin (EBIT) - the groups under it (Non-Liquid Savings, by default)
+  // Free Cash Flow - Before Growth = Operating Margin - the groups under it (Non-Liquid Savings, by default)
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Free Cash Flow - Before Growth</td>' + netValCells(netVals, avgNet, marginPctRef) + '</tr>';
 
@@ -5893,7 +5893,7 @@ function renderTable(opts) {
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="sec-hdr sec-summary"><td>Summary</td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
-  // what it is made of: the groups under Operating Margin (EBIT) (shown as the amounts put away, so the rows add up) plus After Growth
+  // what it is made of: the groups under Operating Margin (shown as the amounts put away, so the rows add up) plus After Growth
   SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', positive: true }); });
   html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth</td>'
         + valCells(afterGrowthVals, avgAfterGrowth, false, '', undefined, undefined, marginPctRef) + '</tr>';
@@ -16548,7 +16548,7 @@ function umSectionsHtml(ch) {
     if (usageKind(r) === 'cfsection' && g && names.indexOf(g) === -1) names.push(g);
   });
   var h = '<div class="um-sec" id="um-sec-cfsections"><div class="um-sec-t">Cash Flow sections</div>'
-    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin (EBIT), groups under <b>Operating Margin (EBIT)</b> are taken off that to reach Free Cash Flow - Before Growth, and groups under <b>Free Cash Flow - Before Growth</b> are taken off that to reach Free Cash Flow - After Growth. Groups under <b>Free Cash Flow - After Growth</b> are taken off that to reach <b>Ready to Assign (Liquid Balances)</b>, which the Reconciliation is compared with. <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; they are listed at the bottom.</div>';
+    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin, groups under <b>Operating Margin</b> are taken off that to reach Free Cash Flow - Before Growth, and groups under <b>Free Cash Flow - Before Growth</b> are taken off that to reach Free Cash Flow - After Growth. Groups under <b>Free Cash Flow - After Growth</b> are taken off that to reach <b>Ready to Assign (Liquid Balances)</b>, which the Reconciliation is compared with. <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; they are listed at the bottom.</div>';
   names.sort(function(a, b) { return a.localeCompare(b); });
   names.forEach(function(g) {
     var cur = usageGroupSection(g), known = ch.groups.indexOf(g) !== -1;
