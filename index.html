@@ -1755,7 +1755,6 @@ html.rw-col-dragging .runway-rowdrop { display: block; }
   color: #444; cursor: pointer; white-space: nowrap; touch-action: manipulation;
 }
 #runway-import button:hover { background: #f0f0f0; }
-html.rw-tab-active #tab-row { z-index: 30; }
 .rw-p { display: block; }
 /* A paragraph break is one blank line, the same height as in edit mode (where it is a blank line of text), so
    nothing moves when edit mode starts. */
@@ -2058,7 +2057,9 @@ html.rw-tab-active #tab-row { z-index: 30; }
     box-shadow: 0 8px 24px rgba(0,0,0,.18);
   }
   #tab-nav-dropdown .tab-btn { display: flex; width: 100%; justify-content: flex-start; }
-  #controls-bar { position: absolute; top: 50%; right: 0; transform: translateY(-50%); }
+  /* The transform makes this its own stacking layer, which the Settings panel inside it can't escape: without an explicit z-index it
+     sat behind Cash Flow's pinned (sticky) table cells. */
+  #controls-bar { position: absolute; top: 50%; right: 0; transform: translateY(-50%); z-index: 60; }
   /* Gear sits pinned on top of the scrolling tab row here, so give it the same
      background/border it gets on hover/active at all times -- otherwise it's a transparent
      square and tab labels show through behind it as the row scrolls. */
