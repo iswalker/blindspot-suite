@@ -20,7 +20,9 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     const MK = '2026-10';
     const av = (v) => ({ [MK]: v });
     state.data = Object.assign({}, state.data || {}, { catAvailPivot: {
-      'Base Operations': { Rent: av(300) }, 'Footprint Exposure': { Insurance: av(200) }, 'Taxes': { Fed: av(100) }, 'Daily Flow': { Food: av(50) } },
+      'Base Operations': { Rent: av(300) }, 'Taxes': { Fed: av(100) }, 'Daily Flow': { Food: av(50) } },
+      // groups Cash Flow does not track (Footprint Exposure here) are kept apart: only linked ones are looked at
+      otherCatAvailPivot: { 'Footprint Exposure': { Insurance: av(200) }, 'Credit Card Payments': { Visa: av(999) } },
       catIdToName: {}, catIdToGroup: {} });
     const row = (usedFor, type, id) => ({ usedFor, type, id, assocCatIds: [] });
     const base = [row('Base Operations Holding', 'Account', 'ACCT-A'), row('Distribution Holding', 'Account', 'ACCT-B')];
@@ -47,10 +49,11 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   });
   console.log(JSON.stringify(out));
   ok('without links, a key still matches by its name (Base Operations only)', JSON.stringify(out.legacy['ACCT-A']) === JSON.stringify(['Base Operations/Rent:budget']) && !out.legacy['ACCT-B'], JSON.stringify(out.legacy));
-  ok('linked groups: Base Operations AND Footprint Exposure both deduct from the key\'s account', JSON.stringify(out.linked['ACCT-A']) === JSON.stringify(['Base Operations/Rent:budget', 'Footprint Exposure/Insurance:budget']), JSON.stringify(out.linked));
+  ok('linked groups: Base Operations AND Footprint Exposure (an untracked group) both deduct from the key\'s account', JSON.stringify(out.linked['ACCT-A']) === JSON.stringify(['Base Operations/Rent:budget', 'Footprint Exposure/Insurance:budget']), JSON.stringify(out.linked));
   ok('a key with links takes exactly those groups (Base Operations is no longer assumed from the name)', JSON.stringify(out.onlyFootprint['ACCT-A']) === JSON.stringify(['Footprint Exposure/Insurance:budget']), JSON.stringify(out.onlyFootprint));
   ok('a linked group in the Cash Flow Distribution section counts under Exclude Distribution', JSON.stringify(out.dist['ACCT-B']) === JSON.stringify(['Taxes/Fed:dist']), JSON.stringify(out.dist));
   ok('reserves follow the toggles: none 0/0, budgeted 500/0, distribution 0/100, both 500/100', JSON.stringify([out.resNone, out.resBudget, out.resDist, out.resBoth]) === JSON.stringify([[0, 0], [500, 0], [0, 100], [500, 100]]), JSON.stringify([out.resNone, out.resBudget, out.resDist, out.resBoth]));
+  ok('an untracked group that is not linked is never picked up (Credit Card Payments stays out)', !JSON.stringify(out.linked).includes('Credit Card'), JSON.stringify(out.linked));
   ok('link rows are not mistaken for Holding keys (rule count 2, Base Operations Holding account is ACCT-A)', out.count === 2 && JSON.stringify(out.baseIds) === JSON.stringify(['ACCT-A']), JSON.stringify([out.count, out.baseIds]));
 
   // the popover

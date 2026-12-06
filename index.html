@@ -4180,6 +4180,7 @@ function fetchYnabData(apiKey, budgetId) {
   var catActivityPivot = {}; // { grpNm: { catNm: { key: activity } } }
   var catAvailPivot    = {}; // { grpNm: { catNm: { key: balance } } }
   var otherGroupPivot  = {}; // groups not in EXPENSE_GROUPS (excl. Hidden Categories)
+  var otherCatAvailPivot = {}; // same groups: { grpNm: { catNm: { key: Available } } } -- only what a Holding key's linked groups need
   var otherCatPivot    = {};
   var otherGroupCats   = {};
   // { grpKey: { monthKey: { acctId: amt } } } — collapsed to liquid accounts once /accounts loads.
@@ -4279,6 +4280,9 @@ function fetchYnabData(apiKey, budgetId) {
             if (!otherCatPivot[grpNm]) otherCatPivot[grpNm] = {};
             if (!otherCatPivot[grpNm][catNm]) otherCatPivot[grpNm][catNm] = {};
             otherCatPivot[grpNm][catNm][key] = (otherCatPivot[grpNm][catNm][key] || 0) + bgt;
+            if (!otherCatAvailPivot[grpNm]) otherCatAvailPivot[grpNm] = {};
+            if (!otherCatAvailPivot[grpNm][catNm]) otherCatAvailPivot[grpNm][catNm] = {};
+            otherCatAvailPivot[grpNm][catNm][key] = catBal;
             if (!otherGroupCats[grpNm]) otherGroupCats[grpNm] = [];
             var alreadyO = false;
             for (var goi = 0; goi < otherGroupCats[grpNm].length; goi++) {
@@ -4821,7 +4825,7 @@ function fetchYnabData(apiKey, budgetId) {
                pendingTxns: pendingTxns,
                upcomingRenewals: upcomingRenewals,
                catActivityPivot: catActivityPivot, catAvailPivot: catAvailPivot,
-               otherGroupPivot: otherGroupPivot, otherCatPivot: otherCatPivot, otherActiveCats: otherActiveCats,
+               otherGroupPivot: otherGroupPivot, otherCatPivot: otherCatPivot, otherCatAvailPivot: otherCatAvailPivot, otherActiveCats: otherActiveCats,
                liqGrpActivity: liqGrpActivity, reconTxns: reconTxns, otherCatTxns: otherCatTxns,
                reconTxnsByAcct: reconTxnsByAcct, grpActByAcct: grpActByAcct,
                nonLiqCatAct: nonLiqCatAct,
@@ -6957,7 +6961,7 @@ function lwComputeExclusionsSummary(accounts, monthKey) {
     return sec.groupMap[groupName];
   }
 
-  var pivot = ((state.data || {}).catAvailPivot) || {};
+  var pivot = lwHoldPivot();
   for (var ai = 0; ai < (accounts || []).length; ai++) {
     var acct = accounts[ai];
     var groupName = lwAccountGroupLabel(acct);
@@ -7138,7 +7142,7 @@ function renderLwDriverDetail(d, monthKey, prevKey) {
           : 'Both exclusion toggles are off — nothing removed.')
       + '</div>';
   } else {
-    var pivot = ((state.data || {}).catAvailPivot) || {};
+    var pivot = lwHoldPivot();
     var deducted = 0, shownCount = 0;
     for (var m = 0; m < mapped.length; m++) {
       var av = (((pivot[mapped[m].grp] || {})[mapped[m].cat] || {})[monthKey] || 0);
@@ -7387,7 +7391,7 @@ function rcUnderAssignedCats(accts) {
 // transactions -- one row per category with negative Available, that Available as the amount.
 function rcUnderAssigned(keys, accts) {
   var cats  = rcUnderAssignedCats(accts);
-  var pivot = ((state.data || {}).catAvailPivot) || {};
+  var pivot = lwHoldPivot();
   var vals = [], lists = {};
   for (var ki = 0; ki < keys.length; ki++) {
     var k = keys[ki], neg = 0, rows = [];
@@ -7824,6 +7828,19 @@ function switchTab(tab) {
 // own YNAB group is one of DIST_GROUPS (the same groups the Cash Flow tab's Distribution
 // section reads from) -- every other Holding match is governed by Exclude Budgeted Expenses.
 
+// Available by group/category for the Holding keys: the tracked groups' (catAvailPivot), plus any untracked group that a
+// Holding key links by name (the rest of the untracked groups stay out, as they always have: the "remaining budgeted
+// Available" is not meant to take in everything).
+function lwHoldPivot() {
+  var base = ((state.data || {}).catAvailPivot) || {}, extra = ((state.data || {}).otherCatAvailPivot) || null;
+  if (!extra) return base;
+  var out = null;
+  (state.catConfig || []).forEach(function(c) {
+    if (c.type !== 'Category Group' || !c.id || !/ Holding$/i.test(c.usedFor || '')) return;
+    if (extra[c.id] && !base[c.id]) { if (!out) out = Object.assign({}, base); out[c.id] = extra[c.id]; }
+  });
+  return out || base;
+}
 var _lwHoldCache = null, _lwHoldToken = null;
 
 // { acctId: [ { grp, cat, scope }, ... ] } — categories whose reserve sits in that account.
@@ -7876,7 +7893,7 @@ function lwHoldingMap() {
     return null;
   };
 
-  var map = {}, pivot = ((state.data || {}).catAvailPivot) || {};
+  var map = {}, pivot = lwHoldPivot();
   for (var grp in pivot) {
     for (var cat in pivot[grp]) {
       var ckey = grp + '||' + cat;
@@ -7922,7 +7939,7 @@ function lwHoldingScopeOn(scope) {
 function lwHoldingReserve(acctId, monthKey) {
   var entries = lwHoldingMap()[acctId];
   if (!entries || !entries.length) return 0;
-  var pivot = ((state.data || {}).catAvailPivot) || {};
+  var pivot = lwHoldPivot();
   var sum = 0;
   for (var i = 0; i < entries.length; i++) {
     var e = entries[i];
