@@ -7819,7 +7819,8 @@ function switchTab(tab) {
 // workbook, whose ID column carries the target Account ID.
 // Rules are evaluated in order; the first match wins.
 // Holding rules come from "<name> Holding" rows in the Config workbook, whose ID column
-// carries the target Account ID. A matched category sits behind Exclude Distribution when its
+// carries the target Account ID. A key can also link whole category groups (Category Group rows with the same name, set in
+// Manage Tags & Account Usage); with links, only those groups are matched. A matched category sits behind Exclude Distribution when its
 // own YNAB group is one of DIST_GROUPS (the same groups the Cash Flow tab's Distribution
 // section reads from) -- every other Holding match is governed by Exclude Budgeted Expenses.
 
@@ -7832,13 +7833,23 @@ function lwHoldingMap() {
   var token = String(state.loadedAt || 0) + '|' + ((state.catConfig || []).length);
   if (_lwHoldCache && _lwHoldToken === token) return _lwHoldCache;
 
-  var rules = [], cfgRows = state.catConfig || [];
+  // Category Group rows named "<name> Holding" link whole YNAB category groups to the Holding key of the same name; a key
+  // with linked groups takes exactly those groups (no guessing from its name).
+  var rules = [], cfgRows = state.catConfig || [], linked = {};
+  for (var li = 0; li < cfgRows.length; li++) {
+    var lc = cfgRows[li];
+    if (lc.type !== 'Category Group' || !lc.id || !/ Holding$/i.test(lc.usedFor || '')) continue;
+    var lk = lc.usedFor.trim().toLowerCase();
+    if (!linked[lk]) linked[lk] = [];
+    if (linked[lk].indexOf(lc.id) === -1) linked[lk].push(lc.id);
+  }
   for (var ci = 0; ci < cfgRows.length; ci++) {
     var cfg = cfgRows[ci];
-    if (!cfg.id || !/ Holding$/.test(cfg.usedFor || '')) continue;
+    if (cfg.type === 'Category Group' || !cfg.id || !/ Holding$/.test(cfg.usedFor || '')) continue;
     rules.push({
       acctId: cfg.id.split(',')[0].trim(),           // several accounts may be listed; the reserve is charged to the first
       ids:    (cfg.assocCatIds && cfg.assocCatIds.length) ? cfg.assocCatIds : null,
+      groups: linked[cfg.usedFor.trim().toLowerCase()] || null,
       match:  cfg.usedFor.replace(/ Holding$/, '').trim()
     });
   }
@@ -7848,17 +7859,20 @@ function lwHoldingMap() {
   var idToGrp  = (state.data || {}).catIdToGroup || {};
   for (var cid in idToName) idFor[(idToGrp[cid] || '') + '||' + idToName[cid]] = cid;
 
-  // Specificity tiers: an explicit ID beats a category-name match, which beats a group-name
-  // match. Keyword length only breaks ties within a tier. Ranking by length alone would let a
-  // broad "Base Operations" group match swallow the narrower "Escrow" category rule.
+  // Specificity tiers: an explicit category ID beats a linked group, which beats a category-name match, which beats a
+  // group-name match. Keyword length only breaks ties within a tier. Ranking by length alone would let a
+  // broad "Base Operations" group match swallow the narrower "Escrow" category rule. A key with linked groups, or
+  // explicit category IDs, matches only those; the name is a fallback for keys with neither.
   var ruleTier = function(rule, grp, cat, ckey) {
     if (rule.ids) {
       var cid2 = idFor[ckey];
-      return (cid2 && rule.ids.indexOf(cid2) !== -1) ? 0 : null;
+      if (cid2 && rule.ids.indexOf(cid2) !== -1) return 0;
     }
+    if (rule.groups && rule.groups.indexOf(grp) !== -1) return 1;
+    if (rule.ids || rule.groups) return null;
     if (!rule.match) return null;
-    if (cat.indexOf(rule.match) !== -1) return 1;
-    if (grp.indexOf(rule.match) !== -1) return 2;
+    if (cat.indexOf(rule.match) !== -1) return 2;
+    if (grp.indexOf(rule.match) !== -1) return 3;
     return null;
   };
 
@@ -7893,7 +7907,7 @@ function lwHoldingMap() {
 function lwHoldingRuleCount() {
   var rows = state.catConfig || [], n = 0;
   for (var i = 0; i < rows.length; i++) {
-    if (rows[i].id && / Holding$/.test(rows[i].usedFor || '')) n++;
+    if (rows[i].id && rows[i].type !== 'Category Group' && / Holding$/.test(rows[i].usedFor || '')) n++;
   }
   return n;
 }
@@ -7956,7 +7970,7 @@ function lwPipelineBudgetedAvailable(monthKey) {
 function baseOpsAcctIds() {
   var ids = [];
   (state.catConfig || []).forEach(function(c) {
-    if (String(c.usedFor || '').trim().toLowerCase() !== 'base operations holding' || !c.id) return;
+    if (c.type === 'Category Group' || String(c.usedFor || '').trim().toLowerCase() !== 'base operations holding' || !c.id) return;
     String(c.id).split(',').forEach(function(x) { x = x.trim(); if (x && ids.indexOf(x) === -1) ids.push(x); });
   });
   return ids;
@@ -16195,6 +16209,7 @@ function usageKind(r) {
   if (/^expiration \d+$/i.test(m)) return 'expiration';
   if (/^card transactions \d+$/i.test(m)) return 'card';
   if (/^savings reserve \d+$/i.test(m)) return 'savings';
+  if (r.type === 'Category Group' && / Holding$/i.test(m)) return 'holdgroup';
   if (r.type === 'Category Group' && cfSectionOf(m)) return 'cfsection';
   return r.type;
 }
@@ -16279,6 +16294,7 @@ function renderUsageModal() {
             + (tm.hint ? '<div class="um-hint">' + escHtml(tm.hint) + '</div>' : '');
         } else {
           h += umAccountPicker(ch, r);
+          if (/ Holding$/i.test(r.metric)) h += umHoldingGroupsHtml(ch, r);
           if (String(r.assoc_category_ids || '').trim() !== '') {
             h += '<div class="um-sub"><span class="um-sublbl">Linked category</span><select class="um-in" data-key="' + escAttr(r._key) + '" data-f="assoc_category_ids">' + umCategoryOptions(ch, String(r.assoc_category_ids).split(',')[0].trim()) + '</select></div>';
           }
@@ -16387,6 +16403,22 @@ function umRulesHtml(ch) {
   h += '<div class="um-row"><div class="um-lbl"></div><div class="um-ctl"><button type="button" class="um-btn um-add" data-act="add-rule" data-kind="card">+ Add card rule</button></div></div></div>';
   return h;
 }
+// Liquid Balances: the category groups whose leftover Available is deducted from the account(s) of a "<name> Holding" key.
+// Groups in the Cash Flow Distribution section fall under Exclude Distribution, the rest under Exclude Budgeted Expenses.
+function umHoldingGroupsHtml(ch, r) {
+  var mt = String(r.metric || '').trim().toLowerCase();
+  var links = usageWork.filter(function(x) { return usageKind(x) === 'holdgroup' && String(x.metric || '').trim().toLowerCase() === mt; });
+  var h = '<div class="um-sub um-hold"><span class="um-sublbl">Linked category groups</span><div class="um-tags">';
+  links.forEach(function(x) {
+    h += '<span class="um-tag"><select class="um-in" data-key="' + escAttr(x._key) + '" data-f="text" aria-label="' + escAttr(r.metric) + ' category group">' + umGroupOptions(ch, x.text) + '</select>'
+      + '<button type="button" class="um-x" data-act="del" data-key="' + escAttr(x._key) + '" title="Remove this group">&times;</button></span>';
+  });
+  h += '<button type="button" class="um-btn um-add" data-act="add-holdgroup" data-key="' + escAttr(r._key) + '">+ Add category group</button></div>'
+    + '<div class="um-hint">' + (links.length
+      ? 'Each of these groups\u2019 leftover Available is deducted from this account on Liquid Balances: under Exclude Distribution for groups in the Cash Flow Distribution section, otherwise under Exclude Budgeted Expenses.'
+      : 'None linked, so categories are matched by this key\u2019s name (\u201c' + escHtml(String(r.metric).replace(/ Holding$/i, '')) + '\u201d). Link groups to choose them yourself.') + '</div></div>';
+  return h;
+}
 function umGroupOptions(ch, cur) {
   var h = '', seen = false;
   ch.groups.forEach(function(g) { if (g === cur) seen = true; h += '<option value="' + escAttr(g) + '"' + (g === cur ? ' selected' : '') + '>' + escHtml(g) + '</option>'; });
@@ -16425,6 +16457,7 @@ function usageSaveEdits() {
   var badMsg = '';
   usageWork.forEach(function(r) {
     var kind = usageKind(r), rv = String(r.amount == null ? '' : r.amount).trim();
+    if (!badMsg && kind === 'holdgroup' && !String(r.text || '').trim()) badMsg = r.metric + ': choose the category group (or remove the empty one).';
     if (!badMsg && kind === 'savings') {
       if (!String(r.text || '').trim()) badMsg = r.metric + ': choose the Cash account.';
       else if (!String(r.assoc_category_ids || '').trim()) badMsg = r.metric + ': choose the savings category.';
@@ -16524,6 +16557,13 @@ function wireUsageModal() {
         : { id: null, _key: 'n' + (++usageNewKey), metric: 'Card Transactions ' + nn, type: 'Account', section: 'Leverage', amount: '10', unit: 'transactions', position: 1e6 + usageNewKey }));
       renderUsageModal();
       var rules = m.querySelectorAll('.um-rule'); if (rules.length) { var lastRule = rules[rules.length - 1]; lastRule.scrollIntoView({ block: 'nearest' }); }
+    } else if (act.getAttribute('data-act') === 'add-holdgroup') {
+      var hrow = usageRow(act.getAttribute('data-key'));
+      if (hrow) {
+        usageWork.push(dbRowTemplate({ id: null, _key: 'n' + (++usageNewKey), metric: hrow.metric, type: 'Category Group', text: '', section: hrow.section || 'Usage', position: 1e6 + usageNewKey }));
+        renderUsageModal();
+        var hsel = m.querySelectorAll('.um-hold select.um-in'); if (hsel.length) hsel[hsel.length - 1].focus();
+      }
     } else if (act.getAttribute('data-act') === 'add-tag') {
       usageWork.push(dbRowTemplate({ id: null, _key: 'n' + (++usageNewKey), metric: act.getAttribute('data-metric'), type: 'Tag', section: act.getAttribute('data-sec') || 'Usage', position: 1e6 + usageNewKey }));
       renderUsageModal();
