@@ -2389,6 +2389,13 @@ html.rw-tab-active #tab-row { z-index: 30; }
               </div>
             </div>
             <div class="settings-row">
+              <label class="ios-toggle-wrap">
+                <input type="checkbox" id="as-show-hidden">
+                <span class="ios-toggle-track"><span class="ios-toggle-thumb"></span></span>
+                Show Hidden Accounts
+              </label>
+            </div>
+            <div class="settings-row">
               <button class="config-picker-btn" id="usage-savings-btn" style="width:100%;justify-content:center">Manage Savings Reserve</button>
             </div>
           </div>
@@ -3074,14 +3081,14 @@ html.rw-tab-active #tab-row { z-index: 30; }
 //   gross     under Gross Margin: taken off it to reach Operating Margin (Reinvestment and Giving, by default)
 //   net       under Operating Margin: taken off it to reach Free Cash Flow - Before Growth (Non-Liquid Savings, by default)
 //   growth    under Free Cash Flow - Before Growth: taken off it to reach Free Cash Flow - After Growth (none, by default)
-//   liquid    under Free Cash Flow - After Growth (Liquid Balances), the figure the Reconciliation is compared with: shown for reference, feeds no total (Deployable Cash Pools, by default)
+//   liquid    under Free Cash Flow - After Growth (Ready to Assign), the figure the Reconciliation is compared with: shown for reference, feeds no total (Deployable Cash Pools, by default)
 //   untracked shown at the bottom and never subtracted (every group nobody has placed)
 // The built-in placements below are only defaults: the user's own choices (Type = Category Group, Metric = "<section> Group",
 // Text = the group's name) replace them, in the "Manage Tags & Account Usage" popover.
 var CF_SECTIONS = [
   { key: 'dist', label: 'Distribution' }, { key: 'base', label: 'Base Operations' }, { key: 'decided', label: 'Decided Expenses' },
   { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Operating Margin' }, { key: 'growth', label: 'Free Cash Flow - Before Growth' },
-  { key: 'liquid', label: 'Free Cash Flow - After Growth (Liquid Balances)' },
+  { key: 'liquid', label: 'Free Cash Flow - After Growth (Ready to Assign)' },
   { key: 'untracked', label: 'Untracked' }
 ];
 var CF_SECTION_METRICS = {};
@@ -3293,6 +3300,7 @@ var state = {
   homeSelectedAccounts: parseJsonLS('sel-home-accts') || {},
   // Account Summary: { accountId: groupName } (no entry = Unassigned) and which groups are expanded
   acctGroupMap:         parseJsonLS('acct-summary-groups') || {},
+  asShowHidden:         (function() { try { return localStorage.getItem('as-show-hidden') === '1'; } catch (e) { return false; } })(),      // Account Summary: list Hidden accounts (off by default)
   acctSummaryOpen:      parseJsonLS('acct-summary-open') || {},
   runwayFactors:        parseJsonLS('sel-runway-factors') || {}
 };
@@ -5795,7 +5803,7 @@ function renderTable(opts) {
   // The groups under it come off it, down to the figure the Reconciliation below is compared with
   SG.growth.forEach(function(g) { html += cfGroupBlock(g, { section: 'growth', pct: marginPctRef, catPct: function() { return marginPctRef; } }); });
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="net-val"><td>Free Cash Flow - After Growth (Liquid Balances)</td>' + netValCells(afterGrowthVals, avgAfterGrowth, marginPctRef) + '</tr>';
+  html += '<tr class="net-val"><td>Free Cash Flow - After Growth (Ready to Assign)</td>' + netValCells(afterGrowthVals, avgAfterGrowth, marginPctRef) + '</tr>';
 
   SG.liquid.forEach(function(lg) {
     if (!otherGrpHasData(lg)) return;
@@ -5810,13 +5818,13 @@ function renderTable(opts) {
   html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
   // what it is made of: the groups under Operating Margin (shown as the amounts put away, so the rows add up) plus After Growth
   SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', positive: true }); });
-  html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth (Liquid Balances)</td>'
+  html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth (Ready to Assign)</td>'
         + valCells(afterGrowthVals, avgAfterGrowth, false, '', undefined, undefined, marginPctRef) + '</tr>';
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Flexible Cash Flow</td>' + netValCells(flexibleVals, avgFlexible, marginPctRef) + '</tr>';
   // what comes off it again to reach After Growth: the groups under Gross Margin (repeated here, expanding together with the originals)
   SG.gross.forEach(function(g) { html += cfGroupBlock(g, { section: 'gross' }); });
-  html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth (Liquid Balances)</td>'
+  html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth (Ready to Assign)</td>'
         + valCells(afterGrowthVals, avgAfterGrowth, false, '', undefined, undefined, marginPctRef) + '</tr>';
 
   // ---- Reconciliation: bridge assignment-based Net Liquid to actual liquid balance change ----
@@ -8579,7 +8587,10 @@ function renderNetWorthBody() {
 // accounts, largest absolute balance first. AS_GROUPS are the groups an account can be assigned to
 // (Other is a real group, listed last). Accounts nobody has assigned sit in "Unassigned", a
 // pseudo-group listed first whenever it has anything in it so new accounts stand out.
-var AS_GROUPS = ['Cash', 'Credit', 'Savings', 'Investments', 'Loans', 'Kids', 'Vehicles', 'Real Estate', 'Other'];
+var AS_GROUPS = ['Cash', 'Credit', 'Savings', 'Investments', 'Loans', 'Kids', 'Vehicles', 'Real Estate', 'Other', 'Hidden'];
+// Hidden: an account that is not part of the net worth picture. It is left out of every figure on the tab, and out of the list
+// unless Settings > Show Hidden Accounts is on (so it can be assigned elsewhere again).
+var AS_HIDDEN = 'Hidden';
 // Groups that were merged into another: saved assignments to the old name show under the new one.
 var AS_GROUP_ALIASES = { 'Mortgage': 'Real Estate' };
 var AS_UNASSIGNED = 'Unassigned';
@@ -8611,7 +8622,7 @@ function asFmtWhole(v) {
   return (r < 0 ? '-' : '') + '$' + Math.abs(r).toLocaleString('en-US');
 }
 var AS_INVEST_HAIRCUT = 0.65;   // share of Investments counted as accessible cash
-function renderAsCards(accts) {
+function renderAsCards(accts, anyHidden) {
   var el = document.getElementById('as-cards');
   if (!el) return;
   if (!accts) { el.innerHTML = ''; return; }
@@ -8622,7 +8633,7 @@ function renderAsCards(accts) {
   var cards = [
     { label: 'Fully Liquid', sub: 'Cash + Credit + Savings', v: liquid },
     { label: 'Accessible Cash', sub: 'Fully Liquid + 65% of Investments', v: accessible },
-    { label: 'Net Worth', sub: 'All open accounts', v: net }
+    { label: 'Net Worth', sub: anyHidden ? 'All open accounts except Hidden' : 'All open accounts', v: net }
   ];
   el.innerHTML = cards.map(function(c) {
     return '<div class="home-metric-card" style="cursor:default">'
@@ -8678,7 +8689,7 @@ function asSplitRows(accts) {
   var out = [];
   var haveData = !!(state.data && state.data.acctTxnsContrib);
   accts.forEach(function(a) {
-    if (haveData && asIsRoth(a) && a.group !== AS_UNASSIGNED && a.group !== 'Investments') {
+    if (haveData && asIsRoth(a) && a.group !== AS_UNASSIGNED && a.group !== 'Investments' && a.group !== AS_HIDDEN) {
       var c = asContribTotal(a.id);
       out.push({ id: a.id, name: a.name, balance: c, group: a.group, note: 'contributions' });
       out.push({ id: a.id, name: a.name, balance: a.balance - c, group: 'Investments', note: 'other than contributions', derived: true });
@@ -8713,7 +8724,7 @@ function asApplySavings(accts) {
     if (bal === undefined || !(bal > 0)) return;
     for (var i = 0; i < out.length; i++) {
       var a = out[i];
-      if (a.id !== r.acctId || a.derived || a.note || a.group === 'Savings') continue;
+      if (a.id !== r.acctId || a.derived || a.note || a.group === 'Savings' || a.group === AS_HIDDEN) continue;
       var amt = Math.round(bal * 100) / 100;
       out[i] = Object.assign({}, a, { reserved: (a.reserved || 0) + amt });
       added.push({ id: a.id, name: (d.catIdToName || {})[r.catId] || 'Savings', balance: amt, group: 'Savings', note: 'reserved in ' + a.name, derived: true });
@@ -8812,7 +8823,9 @@ function renderAcctSummary() {
   var accts = asOpenAccounts(), by = {};
   var allAccts = accts;
   accts = asApplySavings(asSplitRows(accts));
-  renderAsCards(accts);
+  var hiddenCount = accts.filter(function(a) { return a.group === AS_HIDDEN; }).length;
+  renderAsCards(accts.filter(function(a) { return a.group !== AS_HIDDEN; }), hiddenCount > 0);      // hidden accounts are never in the figures
+  if (!state.asShowHidden) accts = accts.filter(function(a) { return a.group !== AS_HIDDEN; });
   accts.forEach(function(a) { (by[a.group] = by[a.group] || []).push(a); });
   var html = '';
   if (accts.length && !Object.keys(state.acctGroupMap).length) {
@@ -8829,7 +8842,7 @@ function renderAcctSummary() {
     html += '<div class="as-group' + (open ? ' open' : '') + '" data-grp="' + escAttr(g) + '">'
       + '<button type="button" class="as-ghdr" aria-expanded="' + open + '">'
       +   '<span class="as-chev"></span>'
-      +   '<span class="as-gname">' + escHtml(g) + '</span>'
+      +   '<span class="as-gname">' + escHtml(g) + (g === AS_HIDDEN ? '<span class="as-note"> \u00B7 not in the totals</span>' : '') + '</span>'
       +   '<span class="as-gcount">' + list.length + '</span>'
       +   '<span class="as-gtotal' + (total < 0 ? ' neg' : '') + '">' + asFmtMoney(total) + '</span>'
       + '</button>'
@@ -8846,7 +8859,7 @@ function renderAcctSummary() {
         }).join('')
       + '</div></div>';
   });
-  if (!accts.length) html += '<div class="as-empty">' + (asOpenAccounts(true).length ? 'No accounts selected. Choose some under Settings \u2192 Accounts.' : 'No open accounts found.') + '</div>';
+  if (!accts.length) html += '<div class="as-empty">' + (hiddenCount && !state.asShowHidden ? 'Every selected account is Hidden. Turn on Settings \u2192 Show Hidden Accounts to see them.' : asOpenAccounts(true).length ? 'No accounts selected. Choose some under Settings \u2192 Accounts.' : 'No open accounts found.') + '</div>';
   body.innerHTML = html;
   // drop selections for accounts that are no longer listed (closed, or data refreshed)
   var live = {};
@@ -19254,6 +19267,15 @@ document.addEventListener('DOMContentLoaded', function() {
       AS_DISPLAY_ORDER.forEach(function(g) { state.acctSummaryOpen[g] = open; });
       asSaveOpen();
       renderAcctSummary();
+    }
+    var hidTog = document.getElementById('as-show-hidden');
+    if (hidTog) {
+      hidTog.checked = !!state.asShowHidden;
+      hidTog.addEventListener('change', function() {
+        state.asShowHidden = hidTog.checked;
+        try { localStorage.setItem('as-show-hidden', hidTog.checked ? '1' : '0'); } catch (e) {}
+        renderAcctSummary();
+      });
     }
     document.getElementById('as-expand-btn').addEventListener('click', function() { setAll(true); });
     document.getElementById('as-collapse-btn').addEventListener('click', function() { setAll(false); });
