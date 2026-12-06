@@ -1655,6 +1655,9 @@ select.um-in { width: 100%; }
 .um-sublbl { font-size: 13px; color: #888; flex: 0 0 auto; }
 .um-sub select { flex: 1; }
 .um-tags { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.um-hold { flex-wrap: wrap; align-items: flex-start; }
+.um-hold .um-tags { flex: 1 1 0; min-width: 0; }
+.um-hold .um-hint { flex: 1 1 100%; margin-top: 2px; }
 .um-tag { display: inline-flex; align-items: center; gap: 4px; }
 .um-tag .um-in { width: 150px; }
 .um-x { font-size: 20px; line-height: 1; background: none; border: none; color: #999; cursor: pointer; padding: 0 4px; }
@@ -16428,7 +16431,7 @@ function umRulesHtml(ch) {
 // Groups in the Cash Flow Distribution section fall under Exclude Distribution, the rest under Exclude Budgeted Expenses.
 // What a linked group amounts to right now, so it is clear why it does or doesn't move Liquid Balances.
 function umHoldingStatus(group, keyRow) {
-  var d = state.data || {}, pv = d.catAvailPivot && d.catAvailPivot[group] ? d.catAvailPivot[group] : (d.otherCatAvailPivot || {})[group];
+  var d = state.data || {}, tracked = !!(d.catAvailPivot && d.catAvailPivot[group]), pv = tracked ? d.catAvailPivot[group] : (d.otherCatAvailPivot || {})[group];
   var keys = d.allKeys || [], mk = keys.length ? keys[keys.length - 1] : '';
   if (!pv) return '<b>' + escHtml(group) + '</b>: no categories with money in it were found in the loaded YNAB data (refresh the data if this group is new).';
   var total = 0, n = 0;
@@ -16440,7 +16443,12 @@ function umHoldingStatus(group, keyRow) {
     + ' under ' + (dist ? 'Exclude Distribution' : 'Exclude Budgeted Expenses') + ' (' + (on ? 'on' : 'currently OFF') + ')';
   if (!acct) msg += ' \u00B7 \u26A0 no account is chosen for this key';
   else if (!selected) msg += ' \u00B7 \u26A0 that account is not selected on Liquid Balances, so it changes nothing there';
-  return msg + '.';
+  msg += '.';
+  // Exclude Budgeted Expenses already takes the leftover Available of every group Cash Flow tracks off one holding account, so
+  // linking such a group only chooses which account it comes off: the Liquid Balances total does not move.
+  if (!dist && on && tracked && total > 0) msg += ' <i>Cash Flow tracks this group, so Exclude Budgeted Expenses was already taking this off Liquid Balances as part of \u201Cremaining budgeted\u201D; linking it only picks the account, and the total stays the same.</i>';
+  else if (!dist && on && !tracked && total > 0) msg += ' <i>Cash Flow does not track this group, so this is taken off in addition to the remaining budgeted amount.</i>';
+  return msg;
 }
 function umHoldingGroupsHtml(ch, r) {
   var mt = String(r.metric || '').trim().toLowerCase();
