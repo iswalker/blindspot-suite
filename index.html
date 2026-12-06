@@ -6,10 +6,20 @@
 <title>Blindspot Suite</title>
 <link rel="icon" href="logo.ico" type="image/x-icon">
 <link rel="apple-touch-icon" href="logo.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/ibm-plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+/* IBM Plex Sans, served from this site (fonts/) rather than Google Fonts: one request fewer on the way to first paint, none to another host.
+   One variable file covers every weight; the italic is only used at 400. Latin only: other characters fall back as before. */
+@font-face {
+  font-family: 'IBM Plex Sans'; font-style: normal; font-weight: 400 700; font-stretch: 100%; font-display: swap;
+  src: url(fonts/ibm-plex-sans-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans'; font-style: italic; font-weight: 400; font-stretch: 100%; font-display: swap;
+  src: url(fonts/ibm-plex-sans-latin-italic.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 *, *::before, *::after { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
@@ -487,6 +497,11 @@ tr.cat-row-bordered.cat-row-last > td { border-bottom: 2px solid #ccc; }
 .cat-row .avg-col { background: #f3f3ef; }
 /* Nested one level below .cat-row (54px), so it must indent further, not less */
 .recon-cat-row td:first-child { padding-left: 72px; color: #777; }
+.lt-body { font-size: 13px; color: #555; line-height: 1.5; margin-top: 6px; min-width: 260px; }
+#load-timing summary { font-size: 13px; color: #555; cursor: pointer; }
+.lt-hdr { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #999; margin: 8px 0 2px; }
+.lt-row { display: flex; justify-content: space-between; gap: 14px; white-space: nowrap; }
+.lt-row i { color: #999; font-style: normal; }
 .holding-warn { font-size: 11px; color: #b26a00; white-space: nowrap; }
 .cat-row:hover td { background: #f2f2ee; }
 .cat-row:hover td:first-child { background: #f2f2ee; }
@@ -669,7 +684,7 @@ td.cell-active {
 
 /* ---- Taxes tab ---- */
 #taxes-panel { display: none; }
-.tax-hdr { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 4px 0 12px; }
+.tax-hdr { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
 #tax-items-wrap { margin-left: auto; }
 .tax-title { font-size: 18px; font-weight: 700; color: #222; }
 .csel[data-for="tax-year-sel"] .csel-btn { font-size: 18px; font-weight: 700; padding: 4px 12px; }
@@ -2352,6 +2367,9 @@ html.rw-tab-active #tab-row { z-index: 30; }
           <div class="settings-row">
             <button class="config-picker-btn" id="usage-open-btn" style="width:100%;justify-content:center">Manage Tags &amp; Account Usage</button>
           </div>
+          <div class="settings-row">
+            <details id="load-timing"><summary id="load-timing-sum">Load timing</summary><div id="load-timing-body" class="lt-body">Not measured yet.</div></details>
+          </div>
           <div class="settings-divider"></div>
           <div id="plan-sel-wrap">
             <label for="plan-sel">Plan</label>
@@ -4015,6 +4033,38 @@ function setProgress(msg) {
   if (lm && msg) lm.textContent = msg;
 }
 
+// ---- Load timing (Settings > Load timing): when each stage of the last load finished, and how long each YNAB request took ----
+var LOAD_TIMING = { kind: 'load', t0: 0, marks: [], reqs: [] };      // times are performance.now(): 0 is the start of the page load
+function ltReset(kind) { LOAD_TIMING = { kind: kind, t0: performance.now(), marks: [], reqs: [] }; }
+function ltMark(name) { LOAD_TIMING.marks.push({ name: name, at: performance.now() }); }
+function ltFmt(ms) { return ms >= 1000 ? (ms / 1000).toFixed(2) + ' s' : Math.round(ms) + ' ms'; }
+function ltRender() {
+  var el = document.getElementById('load-timing-body'), sum = document.getElementById('load-timing-sum');
+  if (!el) return;
+  var L = LOAD_TIMING, last = L.marks.length ? L.marks[L.marks.length - 1].at : null;
+  if (sum) sum.textContent = 'Load timing' + (last !== null ? ' \u00B7 ' + ltFmt(last - L.t0) : '');
+  var h = '<div class="lt-hdr">' + (L.kind === 'load' ? 'This page load' : 'Last refresh') + ' (from ' + (L.kind === 'load' ? 'the start of the page load' : 'the click') + ')</div>', prev = L.t0;
+  L.marks.forEach(function(m) {
+    h += '<div class="lt-row"><span>' + escHtml(m.name) + '</span><span>' + ltFmt(m.at - L.t0) + ' <i>+' + ltFmt(m.at - prev) + '</i></span></div>';
+    prev = m.at;
+  });
+  // YNAB requests: all start together; the slowest one sets the pace
+  var groups = {}, order = [];
+  L.reqs.forEach(function(r) {
+    var name = r.path.replace(/^\/months\/\d{4}-\d{2}-01$/, '/months/<month>').replace(/^\//, '');
+    if (!groups[name]) { groups[name] = { n: 0, slow: 0, start: r.start, end: 0 }; order.push(name); }
+    var g = groups[name]; g.n++; g.slow = Math.max(g.slow, r.end - r.start); g.start = Math.min(g.start, r.start); g.end = Math.max(g.end, r.end);
+  });
+  if (order.length) {
+    h += '<div class="lt-hdr">YNAB requests</div>';
+    order.sort(function(a, b) { return groups[b].end - groups[a].end; }).forEach(function(n) {
+      var g = groups[n];
+      h += '<div class="lt-row"><span>' + escHtml(n) + (g.n > 1 ? ' \u00D7' + g.n : '') + '</span><span>' + ltFmt(g.slow) + (g.n > 1 ? ' slowest' : '') + ' <i>done at ' + ltFmt(g.end - L.t0) + '</i></span></div>';
+    });
+  }
+  el.innerHTML = h;
+}
+
 function ynabGet(path, apiKey, retried) {
   var url = YNAB_BASE + path;
   // Google Apps Script context: proxy through server-side UrlFetchApp
@@ -4038,6 +4088,7 @@ function ynabGet(path, apiKey, retried) {
     });
   }
   // Local / direct browser fetch (file:// or dev server)
+  var rec = { path: path.replace(/^\/budgets\/[^\/]+/, ''), start: performance.now(), end: 0 };
   return fetch(url, {
     headers: { 'Authorization': 'Bearer ' + apiKey }
   }).then(function(r) {
@@ -4049,6 +4100,7 @@ function ynabGet(path, apiKey, retried) {
       return fresh.then(function(t) { return ynabGet(path, t, true); });
     }
     return r.json().then(function(json) {
+      rec.end = performance.now(); LOAD_TIMING.reqs.push(rec);
       if (!r.ok) {
         var det = json && json.error && (json.error.detail || json.error.name);
         throw new Error(det || ('HTTP ' + r.status));
@@ -4169,7 +4221,32 @@ function refreshReconciliationData() {
   renderTable();
 }
 
-function fetchYnabData(apiKey, budgetId) {
+// Starts every YNAB request a load needs, all at once: none depends on another except the per-month details, which need the month
+// list. (They used to run one stage after the other.) Returns the promises; fetchYnabData() picks them up as it needs them, so the
+// downloads also overlap with loading the saved config.
+function ynabPrefetch(apiKey, budgetId) {
+  var base = '/budgets/' + budgetId, pre = {
+    cats:  ynabGet(base + '/categories', apiKey),
+    txns:  ynabGet(base + '/transactions', apiKey),
+    accts: ynabGet(base + '/accounts', apiKey),
+    sched: ynabGet(base + '/scheduled_transactions', apiKey).catch(function() { return { scheduled_transactions: [] }; })
+  };
+  pre.months = ynabGet(base + '/months', apiKey).then(function(data) {
+    var returnedMonths = (data.months || []).filter(function(m) { return !m.deleted; });
+    var budgetedMonths = returnedMonths.filter(function(m) { return m.budgeted !== 0; });
+    var monthKeys = budgetedMonths.map(function(m) { return m.month.slice(0, 7); });
+    return Promise.all(monthKeys.map(function(mk) {
+      return ynabGet(base + '/months/' + mk + '-01', apiKey)
+        .then(function(d) { return { month: mk, cats: d.month.categories }; });
+    })).then(function(monthArr) { return { monthArr: monthArr }; });
+  });
+  ['cats', 'txns', 'accts', 'sched', 'months'].forEach(function(k) { pre[k].catch(function() {}); });     // a failure is reported where it is awaited, not as an unhandled rejection
+  Promise.all([pre.cats, pre.txns, pre.accts, pre.sched, pre.months]).then(function() { ltMark('YNAB data downloaded'); }, function() {});
+  return pre;
+}
+
+function fetchYnabData(apiKey, budgetId, pre) {
+  pre = pre || ynabPrefetch(apiKey, budgetId);
   // The group/category split below must see the Config override before it runs,
   // not just before render.
   applyMarginGroupOverride();
@@ -4218,8 +4295,8 @@ function fetchYnabData(apiKey, budgetId) {
   // Targets: "Pending Packing & Dropoff ~", "Pending Return Creation / Listing ~", "Pending Decision ~"
   var pendingCatIdMap = {};
 
-  setProgress('Loading categories…');
-  return ynabGet('/budgets/' + budgetId + '/categories', apiKey)
+  setProgress('Loading your budget\u2026');
+  return pre.cats
   .then(function(data) {
     var cgroups = data.category_groups || [];
     for (var g = 0; g < cgroups.length; g++) {
@@ -4250,18 +4327,8 @@ function fetchYnabData(apiKey, budgetId) {
         }
       }
     }
-    setProgress('Loading budget months…');
-    return ynabGet('/budgets/' + budgetId + '/months', apiKey);
-  })
-  .then(function(data) {
-    var returnedMonths = (data.months || []).filter(function(m) { return !m.deleted; });
-    var budgetedMonths = returnedMonths.filter(function(m) { return m.budgeted !== 0; });
-    var monthKeys = budgetedMonths.map(function(m) { return m.month.slice(0, 7); });
-    setProgress('Loading ' + monthKeys.length + ' months of budget data…');
-    return Promise.all(monthKeys.map(function(mk) {
-      return ynabGet('/budgets/' + budgetId + '/months/' + mk + '-01', apiKey)
-        .then(function(d) { return { month: mk, cats: d.month.categories }; });
-    })).then(function(monthArr) { return { monthArr: monthArr }; });
+    setProgress('Loading budget months\u2026');
+    return pre.months;
   })
   .then(function(monthResult) {
     var monthArr = monthResult.monthArr;
@@ -4326,8 +4393,8 @@ function fetchYnabData(apiKey, budgetId) {
         if (!already) groupCats[grpNm].push(catNm);
       }
     }
-    setProgress('Loading transactions…');
-    return ynabGet('/budgets/' + budgetId + '/transactions', apiKey);
+    setProgress('Loading transactions\u2026');
+    return pre.txns;
   })
   .then(function(data) {
     var txns    = data.transactions || [];
@@ -4647,13 +4714,8 @@ function fetchYnabData(apiKey, budgetId) {
       }
     }
     var allAccounts = Object.keys(allAccountsSet).filter(function(a) { return a; }).sort();
-    setProgress('Loading accounts…');
-    var schedPromise = ynabGet('/budgets/' + budgetId + '/scheduled_transactions', apiKey)
-      .catch(function() { return { scheduled_transactions: [] }; });
-    return Promise.all([
-      ynabGet('/budgets/' + budgetId + '/accounts', apiKey),
-      schedPromise
-    ]).then(function(lastResults) {
+    setProgress('Loading accounts\u2026');
+    return Promise.all([pre.accts, pre.sched]).then(function(lastResults) {
       var acctData  = lastResults[0];
       var schedData = lastResults[1];
       var allAccountsInfo = {};
@@ -5235,9 +5297,12 @@ function refreshYnab() {
     return;
   }
   state.refreshProblem = null;
+  ltReset('refresh');
+  var pre = ynabPrefetch(apiKey, budgetId);          // the downloads start now, while the config loads
   return ensureConfigLoaded()
-  .then(function() { return fetchYnabData(apiKey, budgetId); })
+  .then(function() { ltMark('Config ready'); return fetchYnabData(apiKey, budgetId, pre); })
   .then(function(data) {
+    ltMark('Data processed');
     state.data     = data;
     state.loadedAt = Date.now();
     populateRangeFilter();
@@ -5255,6 +5320,7 @@ function refreshYnab() {
     if (state.activeTab === 'acct-summary') renderAcctSummary();
     document.getElementById('cache-label').textContent =
       'Refreshed ' + new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    ltMark('Page updated'); ltRender();
   })
   .catch(function(e) {
     var msg = (e && e.message) || 'Unknown error';
@@ -5274,8 +5340,10 @@ function loadYnabBudget(apiKey, budgetId) {
   setProgress('Loading your budget\u2026');
   localStorage.setItem('ynab-api-key',   apiKey);
   localStorage.setItem('ynab-budget-id', budgetId);
+  ltReset('load');
+  var pre = ynabPrefetch(apiKey, budgetId);
   ensureConfigLoaded()
-  .then(function() { return fetchYnabData(apiKey, budgetId); })
+  .then(function() { ltMark('Config ready'); return fetchYnabData(apiKey, budgetId, pre); })
   .then(function(data) {
     state.data     = data;
     state.loadedAt = Date.now();
@@ -18252,12 +18320,19 @@ function initApp(oauthSource) {
   var savedBudget = localStorage.getItem('ynab-budget-id');
   if (savedKey && savedBudget) {
     setProgress('Loading your budget\u2026');
-    ensureConfigLoaded()
-    .then(function() { return fetchYnabData(savedKey, savedBudget); })
+    ltMark('Page code ready');
+    // A token about to expire is renewed first, so the requests below don't each meet a 401; otherwise this is instant.
+    ynabRefreshIfDue(60 * 1000).then(function() {
+      var key = localStorage.getItem('ynab-api-key') || savedKey;
+      var pre = ynabPrefetch(key, savedBudget);          // all the downloads start now, while the saved config loads
+      return ensureConfigLoaded().then(function() { ltMark('Config ready'); return fetchYnabData(key, savedBudget, pre); });
+    })
     .then(function(data) {
+      ltMark('Data processed');
       state.data     = data;
       state.loadedAt = Date.now();
       showReport();
+      ltMark('Page shown'); ltRender();
     })
     .catch(function(e) {
       var msg = (e && e.message) || 'connection failed';
