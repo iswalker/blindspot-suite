@@ -5815,7 +5815,7 @@ function renderTable(opts) {
   // The groups under it come off it, down to Ready to Assign (the figure the Reconciliation below is compared with)
   SG.liquid.forEach(function(g) { html += cfGroupBlock(g, { section: 'liquid', pct: marginPctRef, catPct: function() { return marginPctRef; } }); });
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="total-row"><td>Ready to Assign</td>' + valCells(readyVals, avgReady, false) + '</tr>';      // laid out like the Decided Expenses row
+  html += '<tr class="total-row"><td>Ready to Assign (Liquid Balances)</td>' + valCells(readyVals, avgReady, false) + '</tr>';      // laid out like the Decided Expenses row
 
   // ---- Summary ----
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
@@ -16386,7 +16386,7 @@ function umSectionsHtml(ch) {
     if (usageKind(r) === 'cfsection' && g && names.indexOf(g) === -1) names.push(g);
   });
   var h = '<div class="um-sec" id="um-sec-cfsections"><div class="um-sec-t">Cash Flow sections</div>'
-    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin (EBIT), groups under <b>Operating Margin (EBIT)</b> are taken off that to reach Free Cash Flow - Before Growth, and groups under <b>Free Cash Flow - Before Growth</b> are taken off that to reach Free Cash Flow - After Growth. Groups under <b>Free Cash Flow - After Growth</b> are taken off that to reach <b>Ready to Assign</b>, which the Reconciliation is compared with. <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; they are listed at the bottom.</div>';
+    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin (EBIT), groups under <b>Operating Margin (EBIT)</b> are taken off that to reach Free Cash Flow - Before Growth, and groups under <b>Free Cash Flow - Before Growth</b> are taken off that to reach Free Cash Flow - After Growth. Groups under <b>Free Cash Flow - After Growth</b> are taken off that to reach <b>Ready to Assign (Liquid Balances)</b>, which the Reconciliation is compared with. <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; they are listed at the bottom.</div>';
   names.sort(function(a, b) { return a.localeCompare(b); });
   names.forEach(function(g) {
     var cur = usageGroupSection(g), known = ch.groups.indexOf(g) !== -1;
