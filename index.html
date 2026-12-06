@@ -6757,11 +6757,11 @@ function openLwDriverModal(idx, s) {
     // appears under both headers; it isn't double-counted in Assets, since it was already in
     // there before Exceptions existed as its own line.
     var compGroups = [
-      { label: 'Assets',     test: function(a, bal) { return bal >= 0; } },
-      { label: 'Debts',      test: function(a, bal) { return bal < 0; } }
+      { label: 'Assets',     test: function(a, bal) { return lwIsAssetSide(a, bal); } },
+      { label: 'Debts',      test: function(a, bal) { return !lwIsAssetSide(a, bal); } }
     ];
     if (s.exceptionVals) {
-      compGroups.splice(1, 0, { label: 'Exceptions', test: function(a, bal) { return bal >= 0 && a.isException; } });
+      compGroups.splice(1, 0, { label: 'Exceptions', test: function(a, bal) { return lwIsAssetSide(a, bal) && a.isException; } });
     }
     var compTotalsByLabel = {};
     for (var cgi = 0; cgi < compGroups.length; cgi++) {
@@ -8264,7 +8264,7 @@ function renderLiquidWorth() {
     var assets = 0, debts = 0, cash = 0, exception = 0;
     for (var ai = 0; ai < accts.length; ai++) {
       var bal = acctBalanceAt(accts[ai].id, keys[ki]);
-      if (bal >= 0) {
+      if (lwIsAssetSide(accts[ai], bal)) {
         assets += bal;
         if (accts[ai].isException) exception += bal; else cash += bal;
       } else {
@@ -8442,7 +8442,7 @@ function renderNetWorthBody() {
     var assets = 0, debts = 0;
     for (var ai = 0; ai < accts.length; ai++) {
       var bal = acctBalanceAt(accts[ai].id, keys[ki]);
-      if (bal >= 0) assets += bal; else debts += bal;
+      if (lwIsAssetSide(accts[ai], bal)) assets += bal; else debts += bal;
     }
     assetVals.push(assets);
     debtVals.push(debts);
@@ -13674,6 +13674,10 @@ function populateAcctHistoryRangeFilter(availKeys, defaultFrom) {
 // YNAB account types that represent a debt/liability balance (shown as a negative number) --
 // Account History flips these to their absolute value so a shrinking debt reads as the line
 // going down, instead of a smaller negative number reading as an "increase".
+// Liquid Balances and Net Worth charts: Cash, Checking and Savings accounts are always Assets, even when overdrawn (the negative
+// balance just lowers Assets); only the other account types can land in Debts, by their sign.
+function lwAssetOnly(a) { var t = a && a.type; return t === 'checking' || t === 'savings' || t === 'cash'; }
+function lwIsAssetSide(a, bal) { return bal >= 0 || lwAssetOnly(a); }
 function isDebtAcctType(type) {
   return type === 'creditCard' || type === 'lineOfCredit' || type === 'mortgage'
     || type === 'autoLoan' || type === 'studentLoan' || type === 'personalLoan'
@@ -15797,14 +15801,14 @@ function drawLwChart(keys, assetVals, debtVals, netVals, hoveredIdx, canvasId, a
   var netPoints = [];
   for (var bi = 0; bi < n; bi++) {
     var x0     = L_PAD + SIDE_PAD + bi * (grpW + actualGrpGap);
-    var assetH = chartH * assetVals[bi] / niceMax;
+    var assetH = chartH * Math.max(0, assetVals[bi]) / niceMax;      // an overdrawn Cash/Checking/Savings account can pull Assets below 0: no bar then
     var debtH  = chartH * Math.abs(debtVals[bi]) / niceMax;
 
     if (cashVals && exceptionVals) {
       // Liquid Account Exceptions stack on top of the generalized Cash accounts segment,
       // lighter blue so the two populations read distinctly within the same bar.
-      var cashH = chartH * cashVals[bi] / niceMax;
-      var excH  = chartH * exceptionVals[bi] / niceMax;
+      var cashH = chartH * Math.max(0, cashVals[bi]) / niceMax;
+      var excH  = chartH * Math.max(0, exceptionVals[bi]) / niceMax;
       ctx.fillStyle = '#1565c0';
       ctx.fillRect(x0, baseY - cashH, BAR_W, cashH);
       ctx.fillStyle = '#90caf9';
