@@ -900,6 +900,9 @@ html.rw-tab-active #tab-row { z-index: 50; }
 .as-menu-clear { border-top: 1px solid #eee; margin-top: 4px; padding-top: 11px; color: #777; }
 .as-row:first-child { border-top: none; }
 .as-aname { font-size: 15px; color: #333; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-click { cursor: pointer; }
+.as-click:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.as-abal.cell-active, .as-gtotal.cell-active { box-shadow: 0 0 0 2px #e07b22; background: #fff9f0; border-radius: 4px; }
 .as-abal { font-size: 15px; font-weight: 600; color: #444; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .as-sync { font-size: 12px; color: #888; padding: 2px 14px 6px; }
 .as-sync:empty { display: none; }
@@ -7589,6 +7592,7 @@ function showDetailPane(td, dataEl) {
   var gi       = parseInt(dataEl.getAttribute('data-gi') || '-1', 10);
   var ci       = parseInt(dataEl.getAttribute('data-ci') || '-1', 10);
 
+  asPaneActive = false;
   // Toggle off if same cell clicked again
   if (activeCell === td) { closeDetailPane(); return; }
   if (activeCell) activeCell.classList.remove('cell-active');
@@ -7629,6 +7633,7 @@ function showDetailPane(td, dataEl) {
 }
 
 function closeDetailPane() {
+  asPaneActive = false;
   if (activeCell) { activeCell.classList.remove('cell-active'); activeCell = null; }
   document.getElementById('detail-pane').style.display = 'none';
 }
@@ -7784,6 +7789,7 @@ function updateSettingsGearAvailability(tab) {
 }
 
 function switchTab(tab) {
+  if (asPaneActive && tab !== 'acct-summary') { closeDetailPane(); asPaneActive = false; }
   state.activeTab = tab;
   localStorage.setItem('sel-tab', tab);
   var btns = document.querySelectorAll('.tab-btn');
@@ -8820,9 +8826,55 @@ function asSyncLoad() {
 }
 function asSaveOpen() { localStorage.setItem('acct-summary-open', JSON.stringify(state.acctSummaryOpen)); }
 
+// The detail pane (bottom right, shared with Cash Flow) can show the transactions behind a number on this tab.
+var asPaneActive = false, asPaneRef = null;      // asPaneRef: { acct: id } or { grp: name } -- which number the pane is showing
+// Opens (or, if it already shows this number, closes) the pane for a clicked number.
+function asToggleNumberPane(num) {
+  var open = asOpenAccounts();
+  if (num.classList.contains('as-abal')) {
+    var aid = num.getAttribute('data-id'), acct = open.filter(function(a) { return a.id === aid; })[0];
+    asPaneRef = { acct: aid };
+    asShowTxnPane(num, acct ? acct.name : aid, [aid], asFmtMoney(acct ? acct.balance : 0));
+  } else {
+    var gname = num.closest('.as-group').getAttribute('data-grp');
+    var members = open.filter(function(a) { return a.group === gname; }), sum = 0;
+    members.forEach(function(a) { sum += a.balance; });
+    asPaneRef = { grp: gname };
+    asShowTxnPane(num, gname, members.map(function(a) { return a.id; }), asFmtMoney(sum));
+  }
+}
+function asShowTxnPane(el, title, ids, totalText) {
+  if (activeCell === el) { closeDetailPane(); return; }
+  if (activeCell) activeCell.classList.remove('cell-active');
+  activeCell = el; el.classList.add('cell-active'); asPaneActive = true;
+  var d = state.data || {}, info = d.allAccountsInfo || {}, lists = d.acctTxnsList || {}, all = [];
+  ids.forEach(function(id) {
+    (lists[id] || []).forEach(function(t) { all.push({ iso: t.date || '', account: (info[id] || {}).name || id, payee: t.payee || '', memo: t.memo || '', amt: t.amount || 0 }); });
+  });
+  all.sort(function(a, b) { return a.iso < b.iso ? 1 : a.iso > b.iso ? -1 : 0; });
+  var LIMIT = 200, shown = all.slice(0, LIMIT), rows = '';
+  if (!shown.length) rows = '<tr><td colspan="5" class="pane-empty">No transactions recorded.</td></tr>';
+  shown.forEach(function(t) {
+    var dp = t.iso.split('-'), disp = dp.length === 3 ? dp[1] + '/' + dp[2] + '/' + dp[0] : t.iso;
+    rows += '<tr><td class="col-account" title="' + escAttr(t.account) + '">' + trunc(t.account, 24) + '</td>'
+      + '<td class="col-date">' + escAttr(disp) + '</td>'
+      + '<td class="col-payee" title="' + escAttr(t.payee) + '">' + trunc(t.payee, 26) + '</td>'
+      + '<td class="col-memo" title="' + escAttr(t.memo) + '">' + trunc(t.memo, 28) + '</td>'
+      + '<td class="col-amount">' + fmtMoney(t.amt) + '</td></tr>';
+  });
+  document.getElementById('pane-title').textContent = title;
+  document.getElementById('pane-month').textContent = all.length > LIMIT ? 'latest ' + LIMIT + ' of ' + all.length : 'all time';
+  document.getElementById('pane-tbody').innerHTML = rows;
+  document.getElementById('pane-total').textContent = totalText ? 'Balance ' + totalText : '';
+  document.getElementById('pane-count').textContent = shown.length + ' transaction' + (shown.length !== 1 ? 's' : '') + (all.length > LIMIT ? ' shown' : '');
+  document.getElementById('detail-pane').style.display = 'flex';
+}
+
 function renderAcctSummary() {
   var body = document.getElementById('as-body');
   if (!body) return;
+  var reopen = asPaneActive ? asPaneRef : null;          // the number the pane was opened from is about to be redrawn: find it again afterwards
+  if (reopen) { if (activeCell) activeCell.classList.remove('cell-active'); activeCell = null; }
   if (!state.data || !state.data.allAccountsInfo) {
     renderAsCards(null);
     body.innerHTML = '<div class="as-empty">Account Summary requires a YNAB API connection. Use <strong>Connect to YNAB</strong> on the start screen.</div>';
@@ -8856,7 +8908,7 @@ function renderAcctSummary() {
       +   '<span class="as-chev"></span>'
       +   '<span class="as-gname">' + escHtml(g) + (g === AS_HIDDEN ? '<span class="as-note"> \u00B7 not in the totals</span>' : '') + '</span>'
       +   '<span class="as-gcount">' + list.length + '</span>'
-      +   '<span class="as-gtotal' + (total < 0 ? ' neg' : '') + '">' + asFmtMoney(total) + '</span>'
+      +   '<span class="as-gtotal as-click' + (total < 0 ? ' neg' : '') + '" title="Show the transactions behind this total">' + asFmtMoney(total) + '</span>'
       + '</button>'
       + '<div class="as-rows">'
       + list.map(function(a) {
@@ -8867,12 +8919,20 @@ function renderAcctSummary() {
             + (a.derived ? '<span class="as-chk-spacer"></span>' : '<input type="checkbox" class="as-chk" data-id="' + escAttr(a.id) + '"' + (sel ? ' checked' : '') + '>')
             + '<span class="as-aname" title="' + escAttr(label) + '">' + escHtml(a.name) + (a.note ? '<span class="as-note"> \u00B7 ' + escHtml(a.note) + '</span>' : '') + '</span>'
             + (a.reserved ? '<span class="as-reserved">' + asFmtMoney(a.reserved) + ' reserved</span>' : '')
-            + '<span class="as-abal' + (a.balance < 0 ? ' neg' : '') + '">' + asFmtMoney(a.balance) + '</span></label>';
+            + '<span class="as-abal' + (a.balance < 0 ? ' neg' : '') + ((a.derived || a.note) ? '' : ' as-click" data-id="' + escAttr(a.id) + '" title="Show this account\u2019s transactions') + '">' + asFmtMoney(a.balance) + '</span></label>';
         }).join('')
       + '</div></div>';
   });
   if (!accts.length) html += '<div class="as-empty">' + (hiddenCount && !state.asShowHidden ? 'Every selected account is Hidden. Turn on Settings \u2192 Show Hidden Accounts to see them.' : asOpenAccounts(true).length ? 'No accounts selected. Choose some under Settings \u2192 Accounts.' : 'No open accounts found.') + '</div>';
   body.innerHTML = html;
+  if (reopen) {
+    var again = null;
+    body.querySelectorAll(reopen.acct ? '.as-abal.as-click' : '.as-group').forEach(function(n) {
+      if (reopen.acct && n.getAttribute('data-id') === reopen.acct) again = n;
+      if (reopen.grp && n.getAttribute('data-grp') === reopen.grp) again = n.querySelector('.as-gtotal');
+    });
+    if (again) asToggleNumberPane(again); else closeDetailPane();
+  }
   // drop selections for accounts that are no longer listed (closed, or data refreshed)
   var live = {};
   allAccts.forEach(function(a) { live[a.id] = true; });
@@ -19270,6 +19330,12 @@ document.addEventListener('DOMContentLoaded', function() {
   (function() {
     var body = document.getElementById('as-body');
     if (body) body.addEventListener('click', function(e) {
+      var num = e.target.closest('.as-click');
+      if (num) {
+        e.preventDefault(); e.stopPropagation();            // a number shows its transactions: no row selection, no expand/collapse
+        asToggleNumberPane(num);
+        return;
+      }
       var hdr = e.target.closest('.as-ghdr');
       if (!hdr) return;
       var grp = hdr.parentNode.getAttribute('data-grp');

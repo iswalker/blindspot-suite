@@ -93,6 +93,54 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     return { fresh, migrated, kept: state.asSelectedAccounts.P1 };
   });
   ok('"Pipeline~" is listed like any account; an old saved unticking is undone once, and later choices stick', tilde.fresh && tilde.migrated === true && tilde.kept === false, JSON.stringify(tilde));
+
+  // clicking a number shows its transactions in the detail pane (bottom right), as on Cash Flow
+  const pane = await page.evaluate(() => {
+    state.data.acctTxnsList = {
+      A1: [{ date: '2026-10-02', amount: -40, payee: 'Cafe', memo: 'lunch' }, { date: '2026-11-05', amount: 2000, payee: 'Employer', memo: 'pay' }],
+      A2: [{ date: '2026-11-20', amount: -15.5, payee: 'Bank', memo: 'fee' }] };
+    state.acctGroupMap = { A1: 'Cash', A2: 'Cash', A3: 'Hidden', A4: 'Hidden' }; state.asShowHidden = false; renderAcctSummary();
+    const out = {};
+    const bal = document.querySelector('.as-abal.as-click[data-id="A1"]');
+    out.hasClickable = !!bal && !!document.querySelector('.as-gtotal.as-click');
+    out.derivedPlain = [...document.querySelectorAll('.as-row.derived .as-abal')].every(e => !e.classList.contains('as-click'));
+    const chk = document.querySelector('.as-chk[data-id="A1"]'), before = chk.checked;
+    bal.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const dp = document.getElementById('detail-pane');
+    out.open = dp.style.display; out.title = document.getElementById('pane-title').textContent;
+    out.rows = [...document.querySelectorAll('#pane-tbody tr')].map(r => [...r.cells].map(c => c.textContent.trim()).join(' | '));
+    out.total = document.getElementById('pane-total').textContent; out.count = document.getElementById('pane-count').textContent;
+    out.selectionUntouched = chk.checked === before && !asSelected.A1;
+    out.active = bal.classList.contains('cell-active');
+    bal.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));      // again: closes
+    out.closedAgain = dp.style.display === 'none';
+    const gt = document.querySelector('.as-group[data-grp="Cash"] .as-gtotal');
+    const wasOpen = document.querySelector('.as-group[data-grp="Cash"]').classList.contains('open');
+    gt.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    out.gTitle = document.getElementById('pane-title').textContent;
+    out.gRows = [...document.querySelectorAll('#pane-tbody tr')].map(r => r.cells[0].textContent.trim() + ' ' + r.cells[1].textContent.trim());
+    out.gTotal = document.getElementById('pane-total').textContent;
+    out.groupToggled = document.querySelector('.as-group[data-grp="Cash"]').classList.contains('open') !== wasOpen;
+    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-id="A1"]'));
+    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-id="A1"]'));
+    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-id="A1"]'));      // open
+    const dp2 = document.getElementById('detail-pane');
+    renderAcctSummary();                                                                // e.g. the data refreshed: the pane stays on the same number
+    out.stays = dp2.style.display === 'flex' && document.getElementById('pane-title').textContent === 'Checking' && !!document.querySelector('.as-abal.as-click[data-id="A1"].cell-active');
+    state.acctGroupMap.A1 = 'Hidden'; renderAcctSummary();                              // its account disappears from the list: the pane closes
+    out.closedWhenGone = dp2.style.display === 'none';
+    state.acctGroupMap.A1 = 'Cash'; renderAcctSummary();
+    switchTab('home');
+    out.closedOnLeave = dp.style.display === 'none';
+    return out;
+  });
+  console.log(JSON.stringify(pane));
+  ok('account balances and group totals are clickable (derived lines are not)', pane.hasClickable && pane.derivedPlain, JSON.stringify(pane));
+  ok('clicking an account balance opens the detail pane with that account\'s transactions, newest first, and its balance', pane.open === 'flex' && pane.title === 'Checking' && pane.rows.length === 2 && /11\/05\/2026 \| Employer \| pay/.test(pane.rows[0]) && /10\/02\/2026/.test(pane.rows[1]) && pane.total === 'Balance $1,000.00' && /2 transactions/.test(pane.count), JSON.stringify([pane.open, pane.title, pane.rows, pane.total, pane.count]));
+  ok('it does not tick the row or open/close the group, and clicking it again closes the pane', pane.selectionUntouched && pane.active && pane.closedAgain, JSON.stringify([pane.selectionUntouched, pane.active, pane.closedAgain]));
+  ok('a group total shows the transactions of every account in the group together (Cash: Checking and Savings)', pane.gTitle === 'Cash' && pane.gRows.length === 3 && pane.gRows[0].startsWith('Savings') && pane.gTotal === 'Balance $3,000.00' && !pane.groupToggled, JSON.stringify([pane.gTitle, pane.gRows, pane.gTotal, pane.groupToggled]));
+  ok('the pane stays on the same number when the tab redraws, and closes if that number is gone', pane.stays && pane.closedWhenGone, JSON.stringify([pane.stays, pane.closedWhenGone]));
+  ok('leaving the tab closes the pane', pane.closedOnLeave);
   const server = require('../lib/schema.js').ACCOUNT_GROUPS;
   ok('the database accepts Hidden as an account group', server.indexOf('Hidden') !== -1, server.join());
   ok('no page errors', errs.length === 0, errs.join('|'));
