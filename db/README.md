@@ -51,7 +51,7 @@ and the server renews the token for the browser, so you log in about once instea
 | --- | --- | --- |
 | `users` | One row per YNAB user id | in use |
 | `account_group_defs` | The groups and their fixed display order | in use |
-| `account_groups` | `(user_id, budget_id, account_id) → group_name`; accounts with no row show as "Unassigned"; "Other" is a real group | in use |
+| `account_groups` | `(user_id, budget_id, account_id) → group_name`; accounts with no row show as "Unassigned"; "Other" is a real group; "Hidden" keeps an account out of the Account Summary figures | in use |
 | `config_rows` | The YNAB Config sheet, one row per sheet row, same columns (plus Notes and the two Old ID columns). `section` is the area (Runway, Net Worth, …) | **Runway** in use; other areas move over one at a time |
 | `merchants`, `merchant_flags` | The Merchants tab: payee × metric matrix of `yes` / `tbd` | ready, not wired |
 | `settings` | Free-form per-budget key/value (JSON) for future toggles | ready, not wired |

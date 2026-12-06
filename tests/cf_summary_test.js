@@ -37,7 +37,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     const iSum = labels.indexOf('Summary');
     const after = (name, from) => { for (let i = from; i < rows.length; i++) if (lab(rows[i]) === name) return i; return -1; };
     const iFlex = after('Flexible Cash Flow', 0), iRet = after('Net Retained', 0), iRec = after('Reconciliation', 0);
-    const iAfterRows = labels.map((l, i) => l === 'Free Cash Flow - After Growth (Liquid Balances)' ? i : -1).filter(i => i >= 0);
+    const iAfterRows = labels.map((l, i) => l === 'Free Cash Flow - After Growth (Ready to Assign)' ? i : -1).filter(i => i >= 0);
     const hdr = rows[iSum];
     return { labels, iSum, iFlex, iRet, iRec, iAfterRows, flex: val(rows[iFlex]), ret: val(rows[iRet]), afterMain: val(rows[iAfterRows[0]]), afterUnderRetained: val(rows[iAfterRows[1]]), afterSummary: val(rows[iAfterRows[2]]), nls: labels.map((l, i) => l === 'Non-Liquid Savings' ? i : -1).filter(i => i >= 0), nlsUnder: val(rows[labels.map((l, i) => l === 'Non-Liquid Savings' ? i : -1).filter(i => i >= 0)[1]]),
       hdrColor: hdr ? getComputedStyle(hdr.cells[0]).color : null, hdrClass: hdr ? hdr.className : null, recClass: iRec >= 0 ? rows[iRec].className : null,
