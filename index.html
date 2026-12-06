@@ -3078,8 +3078,8 @@ html.rw-tab-active #tab-row { z-index: 30; }
 //   dist      Distribution: taken off Total Income first (-> Remaining Income)
 //   base      Base Operations (-> Actionable Income)
 //   decided   Decided Expenses (with Uncategorized, makes up Total Expenses)
-//   gross     under Gross Margin: taken off it to reach Operating Margin (Reinvestment and Giving, by default)
-//   net       under Operating Margin: taken off it to reach Free Cash Flow - Before Growth (Non-Liquid Savings, by default)
+//   gross     under Gross Margin: taken off it to reach Operating Margin (EBIT) (Reinvestment and Giving, by default)
+//   net       under Operating Margin (EBIT): taken off it to reach Free Cash Flow - Before Growth (Non-Liquid Savings, by default)
 //   growth    under Free Cash Flow - Before Growth: taken off it to reach Free Cash Flow - After Growth (none, by default)
 //   liquid    under Free Cash Flow - After Growth (Ready to Assign), the figure the Reconciliation is compared with: shown for reference, feeds no total (Deployable Cash Pools, by default)
 //   untracked shown at the bottom and never subtracted (every group nobody has placed)
@@ -3087,7 +3087,7 @@ html.rw-tab-active #tab-row { z-index: 30; }
 // Text = the group's name) replace them, in the "Manage Tags & Account Usage" popover.
 var CF_SECTIONS = [
   { key: 'dist', label: 'Distribution' }, { key: 'base', label: 'Base Operations' }, { key: 'decided', label: 'Decided Expenses' },
-  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Operating Margin' }, { key: 'growth', label: 'Free Cash Flow - Before Growth' },
+  { key: 'gross', label: 'Gross Margin' }, { key: 'net', label: 'Operating Margin (EBIT)' }, { key: 'growth', label: 'Free Cash Flow - Before Growth' },
   { key: 'liquid', label: 'Free Cash Flow - After Growth (Ready to Assign)' },
   { key: 'untracked', label: 'Untracked' }
 ];
@@ -4208,6 +4208,7 @@ function fetchYnabData(apiKey, budgetId) {
   // transactions no matter which group the category currently lives in.
   // { catId: { monthKey: [txn] } }
   var catIdAllTxns     = {};
+  var catAcctNet       = {};   // { catId: { acctId: net amount, all time } } -- lets Account Summary take Hidden accounts out of a category's Available
   var recovCatAvail    = {}; // { catNm: { key: balance } } for "=" categories
   var recovCatActivity = {}; // { catNm: { key: activity } } for "=" categories
   // Resolved at category-load time: category ID → dueDays
@@ -4520,6 +4521,10 @@ function fetchYnabData(apiKey, budgetId) {
             xferContrib: !!(s.transfer_transaction_id && contribById[s.transfer_transaction_id]),
             isTrk: catNm ? catNm.slice(-1) === '~' : false
           });
+        }
+        if (!t.deleted && !isRTA && catId && t.account_id) {
+          if (!catAcctNet[catId]) catAcctNet[catId] = {};
+          catAcctNet[catId][t.account_id] = (catAcctNet[catId][t.account_id] || 0) + amt;
         }
         if (!t.deleted && !isRTA && catId) {
           if (!catIdAllTxns[catId])      catIdAllTxns[catId]      = {};
@@ -4836,7 +4841,7 @@ function fetchYnabData(apiKey, budgetId) {
                pendingTxns: pendingTxns,
                upcomingRenewals: upcomingRenewals,
                catActivityPivot: catActivityPivot, catAvailPivot: catAvailPivot,
-               otherGroupPivot: otherGroupPivot, otherCatPivot: otherCatPivot, otherCatAvailPivot: otherCatAvailPivot, otherActiveCats: otherActiveCats,
+               otherGroupPivot: otherGroupPivot, otherCatPivot: otherCatPivot, otherCatAvailPivot: otherCatAvailPivot, catAcctNet: catAcctNet, otherActiveCats: otherActiveCats,
                liqGrpActivity: liqGrpActivity, reconTxns: reconTxns, otherCatTxns: otherCatTxns,
                reconTxnsByAcct: reconTxnsByAcct, grpActByAcct: grpActByAcct,
                nonLiqCatAct: nonLiqCatAct,
@@ -5526,8 +5531,8 @@ function renderTable(opts) {
   var growthVals = sumGroups(SG.growth);            // the groups under Free Cash Flow - Before Growth
   var afterGrowthVals = keys.map(function(_, idx) { return netVals[idx] - growthVals[idx]; });
   var avgAfterGrowth  = mean(afterGrowthVals);
-  // Summary: Flexible Cash Flow = Gross Margin less the groups under Operating Margin and under Free Cash Flow - Before Growth;
-  // Net Retained = the groups under Operating Margin (what was put away) plus Free Cash Flow - After Growth (what was left liquid)
+  // Summary: Flexible Cash Flow = Gross Margin less the groups under Operating Margin (EBIT) and under Free Cash Flow - Before Growth;
+  // Net Retained = the groups under Operating Margin (EBIT) (what was put away) plus Free Cash Flow - After Growth (what was left liquid)
   var flexibleVals = keys.map(function(_, idx) { return remainMarginVals[idx] - nlsVals[idx] - growthVals[idx]; });
   var avgFlexible  = mean(flexibleVals);
   var retainedVals = keys.map(function(_, idx) { return nlsVals[idx] + afterGrowthVals[idx]; });
@@ -5752,7 +5757,7 @@ function renderTable(opts) {
 
   // Net Margin = Gross Margin - the groups under it
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="net-val"><td>Operating Margin</td>' + netValCells(netCashFlowVals, avgNetCashFlow, marginPctRef) + '</tr>';
+  html += '<tr class="net-val"><td>Operating Margin (EBIT)</td>' + netValCells(netCashFlowVals, avgNetCashFlow, marginPctRef) + '</tr>';
 
   // The groups under Net Margin (Non-Liquid Savings, by default); % of Remaining Income, like the margin rows around it
   SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', pct: marginPctRef, catPct: function() { return marginPctRef; } }); });
@@ -5796,7 +5801,7 @@ function renderTable(opts) {
     return out;
   };
 
-  // Free Cash Flow - Before Growth = Operating Margin - the groups under it (Non-Liquid Savings, by default)
+  // Free Cash Flow - Before Growth = Operating Margin (EBIT) - the groups under it (Non-Liquid Savings, by default)
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Free Cash Flow - Before Growth</td>' + netValCells(netVals, avgNet, marginPctRef) + '</tr>';
 
@@ -5816,7 +5821,7 @@ function renderTable(opts) {
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="sec-hdr sec-summary"><td>Summary</td>' + emptyCells() + '</tr>';
   html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
-  // what it is made of: the groups under Operating Margin (shown as the amounts put away, so the rows add up) plus After Growth
+  // what it is made of: the groups under Operating Margin (EBIT) (shown as the amounts put away, so the rows add up) plus After Growth
   SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', positive: true }); });
   html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth (Ready to Assign)</td>'
         + valCells(afterGrowthVals, avgAfterGrowth, false, '', undefined, undefined, marginPctRef) + '</tr>';
@@ -8642,16 +8647,19 @@ function renderAsCards(accts, anyHidden) {
       + '<div class="home-metric-value' + (c.v < 0 ? ' neg' : '') + '">' + asFmtWhole(c.v) + '</div></div>';
   }).join('');
 }
-// Settings > Accounts picker. A name ending in "~" (the convention for accounts kept out of the
-// numbers) starts unticked; after that the user's choice sticks.
+// Settings > Accounts picker: every open account starts ticked (an account that is not part of the picture is assigned
+// Hidden instead). Accounts with a name ending "~" used to start unticked; that is undone once, below.
 var asFilterSig = '';
-function asDefaultSelected(name) { return !/~\s*$/.test(name || ''); }
+function asDefaultSelected(name) { return true; }
 function populateAsAccountFilter() {
   var all = asOpenAccounts(true).sort(function(a, b) { return a.name.localeCompare(b.name); });
-  var changed = false;
+  var changed = false, tildeDone = false;
+  try { tildeDone = !!localStorage.getItem('as-tilde-migrated'); } catch (e) {}
   all.forEach(function(a) {
     if (!(a.id in state.asSelectedAccounts)) { state.asSelectedAccounts[a.id] = asDefaultSelected(a.name); changed = true; }
+    else if (!tildeDone && /~\s*$/.test(a.name || '') && state.asSelectedAccounts[a.id] === false) { state.asSelectedAccounts[a.id] = true; changed = true; }
   });
+  if (!tildeDone && all.length) { try { localStorage.setItem('as-tilde-migrated', '1'); } catch (e) {} }
   if (changed) { try { localStorage.setItem('sel-as-accts', JSON.stringify(state.asSelectedAccounts)); } catch (e) {} }
   var sel = 0;
   all.forEach(function(a) { if (state.asSelectedAccounts[a.id]) sel++; });
@@ -8715,12 +8723,20 @@ function asSavingsRules() {
   return out;
 }
 function asCounted(a) { return a.balance - (a.reserved || 0); }
+// Net of the transactions in Hidden accounts filed under a category (all time): taken off its Available, so they have no part in it.
+function asHiddenNet(catId) {
+  var m = ((state.data || {}).catAcctNet || {})[catId], t = 0;
+  if (!m) return 0;
+  for (var id in m) if (asGroupOf(id) === AS_HIDDEN) t += m[id];
+  return Math.round(t * 100) / 100;
+}
 function asApplySavings(accts) {
   var rules = asSavingsRules(), d = state.data || {};
   if (!rules.length || !d.catBalNow) return accts;
   var out = accts.slice(), added = [];
   rules.forEach(function(r) {
     var bal = d.catBalNow[r.catId];
+    if (bal !== undefined) bal -= asHiddenNet(r.catId);      // what Hidden accounts' transactions did to this category's Available doesn't count
     if (bal === undefined || !(bal > 0)) return;
     for (var i = 0; i < out.length; i++) {
       var a = out[i];
@@ -16374,7 +16390,7 @@ function umSectionsHtml(ch) {
     if (usageKind(r) === 'cfsection' && g && names.indexOf(g) === -1) names.push(g);
   });
   var h = '<div class="um-sec" id="um-sec-cfsections"><div class="um-sec-t">Cash Flow sections</div>'
-    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin, groups under <b>Operating Margin</b> are taken off that to reach Free Cash Flow - Before Growth, and groups under <b>Free Cash Flow - Before Growth</b> are taken off that to reach Free Cash Flow - After Growth, which the Reconciliation is compared with. Groups under <b>Free Cash Flow - After Growth</b> and <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; Untracked ones are listed at the bottom.</div>';
+    + '<div class="um-hint um-hint-top">Choose where each YNAB category group sits on the Cash Flow tab. <b>Distribution</b> comes off Total Income first. <b>Base Operations</b> and <b>Decided Expenses</b> together make up Total Expenses. Groups under <b>Gross Margin</b> are taken off it to reach Operating Margin (EBIT), groups under <b>Operating Margin (EBIT)</b> are taken off that to reach Free Cash Flow - Before Growth, and groups under <b>Free Cash Flow - Before Growth</b> are taken off that to reach Free Cash Flow - After Growth, which the Reconciliation is compared with. Groups under <b>Free Cash Flow - After Growth</b> and <b>Untracked</b> groups are shown for reference only and are not subtracted from anything; Untracked ones are listed at the bottom.</div>';
   names.sort(function(a, b) { return a.localeCompare(b); });
   names.forEach(function(g) {
     var cur = usageGroupSection(g), known = ch.groups.indexOf(g) !== -1;
