@@ -101,7 +101,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
       A2: [{ date: '2026-11-20', amount: -15.5, payee: 'Bank', memo: 'fee' }] };
     state.acctGroupMap = { A1: 'Cash', A2: 'Cash', A3: 'Hidden', A4: 'Hidden' }; state.asShowHidden = false; renderAcctSummary();
     const out = {};
-    const bal = document.querySelector('.as-abal.as-click[data-id="A1"]');
+    const bal = document.querySelector('.as-abal.as-click[data-ref="a:A1"]');
     out.hasClickable = !!bal && !!document.querySelector('.as-gtotal.as-click');
     out.derivedPlain = [...document.querySelectorAll('.as-row.derived .as-abal')].every(e => !e.classList.contains('as-click'));
     const chk = document.querySelector('.as-chk[data-id="A1"]'), before = chk.checked;
@@ -121,12 +121,12 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     out.gRows = [...document.querySelectorAll('#pane-tbody tr')].map(r => r.cells[0].textContent.trim() + ' ' + r.cells[1].textContent.trim());
     out.gTotal = document.getElementById('pane-total').textContent;
     out.groupToggled = document.querySelector('.as-group[data-grp="Cash"]').classList.contains('open') !== wasOpen;
-    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-id="A1"]'));
-    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-id="A1"]'));
-    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-id="A1"]'));      // open
+    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-ref="a:A1"]'));
+    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-ref="a:A1"]'));
+    asToggleNumberPane(document.querySelector('.as-abal.as-click[data-ref="a:A1"]'));      // open
     const dp2 = document.getElementById('detail-pane');
     renderAcctSummary();                                                                // e.g. the data refreshed: the pane stays on the same number
-    out.stays = dp2.style.display === 'flex' && document.getElementById('pane-title').textContent === 'Checking' && !!document.querySelector('.as-abal.as-click[data-id="A1"].cell-active');
+    out.stays = dp2.style.display === 'flex' && document.getElementById('pane-title').textContent === 'Checking' && !!document.querySelector('.as-abal.as-click[data-ref="a:A1"].cell-active');
     state.acctGroupMap.A1 = 'Hidden'; renderAcctSummary();                              // its account disappears from the list: the pane closes
     out.closedWhenGone = dp2.style.display === 'none';
     state.acctGroupMap.A1 = 'Cash'; renderAcctSummary();
