@@ -1327,6 +1327,7 @@ td.hbt-num:last-child { width: 13%; }
 .nw-driver-total-pct { font-size: 13px; font-weight: 600; color: #aaa; white-space: nowrap; width: 62px; flex: 0 0 62px; text-align: right; }
 .nw-driver-amt { font-size: 15px; font-weight: 600; white-space: nowrap; width: 115px; flex: 0 0 115px; text-align: right; }
 .nw-driver-pct { font-size: 13px; font-weight: 600; white-space: nowrap; width: 62px; flex: 0 0 62px; text-align: right; }
+.nw-driver-ann { font-size: 13px; font-weight: 600; white-space: nowrap; width: 92px; flex: 0 0 92px; text-align: right; }
 .nw-driver-avg { font-size: 12px; color: #888; white-space: nowrap; width: 95px; flex: 0 0 95px; text-align: right; }
 .nw-driver-sep { width: 1px; background: #eee; align-self: stretch; margin: 0 2px; }
 /* Driver row tooltip */
@@ -2237,7 +2238,8 @@ html.rw-col-dragging .runway-rowdrop { display: block; }
      The figures flow right-aligned at their natural size, wrapping if they have to, and the per-month
      average sits on its own line underneath. */
   .nw-driver-vals { gap: 2px 10px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
-  .nw-driver-total, .nw-driver-total-pct, .nw-driver-amt, .nw-driver-pct { width: auto; flex: 0 0 auto; }
+  .nw-driver-total, .nw-driver-total-pct, .nw-driver-amt, .nw-driver-pct, .nw-driver-ann { width: auto; flex: 0 0 auto; }
+  .nw-driver-ann:empty { display: none; }
   .nw-driver-total { font-size: 13px; }
   .nw-driver-total-pct, .nw-driver-pct { font-size: 12px; }
   .nw-driver-amt { font-size: 14px; }
@@ -8573,6 +8575,9 @@ function renderNetWorthBody() {
       nwDriverTooltipData = { accts: bktAccts, nMonths: nMonths };
 
       var startingNw = netVals[0];
+      // Annualized: over the latest 12 months of the range (or all of it, with a ~, when it is shorter)
+      var annStart = Math.max(0, lastIdx - 12);
+      var nwAnn = nwAnnualized(netVals[annStart], netVals[lastIdx], lastIdx - annStart);
 
       function driverRow(label, key, isOverall) {
         var dAmt   = bktDelta[key];
@@ -8607,6 +8612,9 @@ function renderNetWorthBody() {
           pctInner = '(' + Math.abs(dPct).toFixed(1) + '%)';
         }
         var pctStr = '<span class="nw-driver-pct ' + pctCls + '"' + (pctCls ? '' : ' style="color:#aaa"') + '>' + pctInner + '</span>';
+        // Overall only; the other rows keep an empty span so the columns line up
+        var annStr = '<span class="nw-driver-ann ' + (isOverall && nwAnn ? (nwAnn.pct >= 0 ? 'lw-change-up' : 'lw-change-dn') : '') + '"'
+          + (isOverall && nwAnn ? ' title="' + escAttr(nwAnnTitle(nwAnn)) + '"' : '') + '>' + (isOverall ? nwAnnText(nwAnn, '/yr') : '') + '</span>';
         return '<div class="nw-driver-row' + (isOverall ? ' nw-driver-overall' : '') + '" data-bucket="' + key + '">'
           + '<span class="nw-driver-label">' + label + '</span>'
           + '<span class="nw-driver-vals">'
@@ -8614,6 +8622,7 @@ function renderNetWorthBody() {
           + totalPctStr
           + '<span class="nw-driver-amt ' + cls + '">' + arrow + ' ' + sign + fmtAbs(dAmt) + '</span>'
           + pctStr
+          + annStr
           + '<span class="nw-driver-sep"></span>'
           + '<span class="nw-driver-avg ' + avgCls + '">' + avgSign + fmtAbs(dAvg) + '/mo</span>'
           + '</span>'
@@ -8652,7 +8661,11 @@ function renderNetWorthBody() {
   if (showOutlook) {
     renderNwOutlook(netVals[lastIdx], outlookHorizon);
   } else {
-    renderLwTable(keys, netVals, 'nw-table');
+    var nwNetCache = {};
+    renderLwTable(keys, netVals, 'nw-table', function(k) {      // net worth at any month, for the Annualized column
+      if (!(k in nwNetCache)) { var t = 0; for (var ni = 0; ni < accts.length; ni++) t += acctBalanceAt(accts[ni].id, k); nwNetCache[k] = t; }
+      return nwNetCache[k];
+    });
     (function(k, a, d, n, ac) {
       requestAnimationFrame(function() { drawLwChart(k, a, d, n, -1, 'nw-canvas', ac); });
     })(keys, assetVals, debtVals, netVals, accts);
@@ -18139,7 +18152,24 @@ function renderRunway() {
   body.innerHTML = html;
 }
 
-function renderLwTable(keys, netVals, targetId) {
+// Annualized growth: if the average monthly growth between two net worth figures, `months` apart, carried on for 12 months (compounded),
+// what would the 12 months come to. Needs a positive start and end (a ratio of negative figures has no growth rate), else null.
+// approx: fewer than 12 months of data went into it.
+function nwAnnualized(startNw, endNw, months) {
+  if (!(months >= 1) || !(startNw > 0) || !(endNw > 0)) return null;
+  var pct = (Math.pow(endNw / startNw, 12 / months) - 1) * 100;
+  return isFinite(pct) ? { pct: pct, approx: months < 12, months: months } : null;
+}
+function nwAnnText(a, suffix) {
+  if (!a) return '';
+  return (a.approx ? '~' : '') + (a.pct >= 0 ? '+' : '') + a.pct.toFixed(1) + '%' + (suffix || '');
+}
+function nwAnnTitle(a) {
+  return a ? 'Annualized: what the average monthly growth over ' + (a.months === 12 ? 'the latest 12 months' : 'these ' + a.months + ' month' + (a.months === 1 ? '' : 's'))
+    + ' comes to over a year, compounded' + (a.approx ? '. ~ means fewer than 12 months of data, so it is an estimate' : '') : '';
+}
+
+function renderLwTable(keys, netVals, targetId, netAt) {
   if (!targetId) targetId = 'lw-table';
   var MONTH_NAMES = ['January','February','March','April','May','June',
                      'July','August','September','October','November','December'];
@@ -18149,7 +18179,9 @@ function renderLwTable(keys, netVals, targetId) {
   // ending balance. Only shown on the Net Worth table.
   var nwDeltaPct = targetId === 'nw-table' ? getNwDeltaTargetPct() : null;
 
-  var h = '<thead><tr><th>Month</th><th>' + lwColLabel + '</th><th>Monthly Change</th>'
+  // netAt (Net Worth only): the figure for any month, so each row can be annualized from the 12 months ending at it
+  var annKeys = netAt ? lwAllKeys() : null;
+  var h = '<thead><tr><th>Month</th><th>' + lwColLabel + '</th><th>Monthly Change</th>' + (netAt ? '<th>Annualized</th>' : '')
         + (nwDeltaPct !== null ? '<th>Net Worth Delta</th>' : '') + '</tr></thead><tbody>';
   for (var i = keys.length - 1; i >= 0; i--) {
     var nw      = netVals[i];
@@ -18178,10 +18210,18 @@ function renderLwTable(keys, netVals, targetId) {
                  + ' (' + targetSign + nwDeltaPct.toFixed(1) + '%)</span>';
       }
     }
+    var annTd = '';
+    if (netAt) {
+      // the 12 months ending at this row's month (less, with a ~, when the data does not go back that far)
+      var endAt = annKeys.indexOf(keys[i]), startAt = Math.max(0, endAt - 12);
+      var ann = endAt > 0 ? nwAnnualized(netAt(annKeys[startAt]), nw, endAt - startAt) : null;
+      annTd = '<td' + (ann ? ' title="' + escAttr(nwAnnTitle(ann)) + '" class="' + (ann.pct >= 0 ? 'lw-change-up' : 'lw-change-dn') + '"' : '') + '>'
+            + (ann ? nwAnnText(ann) : '<span style="color:#aaa">\u2014</span>') + '</td>';
+    }
     var pp        = keys[i].split('-');
     var monthName = MONTH_NAMES[parseInt(pp[1], 10) - 1] + ' ' + pp[0];
     var chTdAttrs = i > 0 ? ' class="lw-hover-cell" data-key="' + keys[i] + '" style="cursor:pointer"' : '';
-    h += '<tr><td>' + monthName + '</td><td>' + nwStr + '</td><td' + chTdAttrs + '>' + chStr + '</td>'
+    h += '<tr><td>' + monthName + '</td><td>' + nwStr + '</td><td' + chTdAttrs + '>' + chStr + '</td>' + annTd
        + (nwDeltaPct !== null ? '<td>' + deltaStr + '</td>' : '') + '</tr>';
   }
   h += '</tbody>';
