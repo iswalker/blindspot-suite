@@ -43,7 +43,11 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   ok('the month rows keep the monthly equivalent (1.5% of the month before: +$29 on 2,900 -> shown as +$43.50 (+1.5%))', /\(\+1\.5%\)/.test(o.delta) && /\+\$43\.50/.test(o.delta), o.delta);
   const mo = nwMonthly => nwMonthly;
   o = await render(1.530947);
-  ok('a yearly 20% (kept as 1.530947%/month) shows as 20%/yr and +1.53% a month', o.th[o.th.length - 1] === 'Net Worth Delta · 20%/yr' && /\(\+1\.53%\)/.test(o.delta), JSON.stringify([o.th, o.delta]));
+  ok('a yearly 20% (kept as 1.530947%/month) shows as 20%/yr and +1.5% a month (one decimal)', o.th[o.th.length - 1] === 'Net Worth Delta · 20%/yr' && /\(\+1\.5%\)/.test(o.delta) && !/1\.53/.test(o.delta), JSON.stringify([o.th, o.delta]));
+  o = await render(1.388843);
+  ok('the monthly target is rounded to one decimal (18% a year is 1.39% a month -> 1.4%)', /\(\+1\.4%\)/.test(o.delta) && !/1\.39/.test(o.delta), o.delta);
+  const al = await page.evaluate(() => { const th = [...document.querySelectorAll('#nw-table thead th')], r = document.querySelector('#nw-table tbody tr'); return { head: th.map(x => getComputedStyle(x).textAlign), cells: [...r.cells].map(x => getComputedStyle(x).textAlign), names: th.map(x => x.textContent.trim().slice(0, 10)) }; });
+  ok('the Annualized header and its figures are right-aligned (with the Net Worth Delta column present too)', al.names[3] === 'Annualized' && al.head[3] === 'right' && al.cells[3] === 'right' && al.head[4] === 'right', JSON.stringify(al));
 
   // the popover: type the yearly figure, stored monthly
   const pop = await page.evaluate(() => {
