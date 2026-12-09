@@ -3267,8 +3267,16 @@ var state = {
   // Net Worth Preview chart's Y axis: 'log' (default) or 'linear'.
   // Custom Preview horizon in whole years (null until the user enters one).
   nwCustomYears:            (function() { var y = parseInt(localStorage.getItem('nw-custom-years'), 10); return y > 0 && y <= 150 ? y : null; })(),
-  // User-entered extra monthly growth rate (%) plotted alongside the preset lines; null = none.
-  nwCustomRate:             (function() { var r = parseFloat(localStorage.getItem('nw-custom-rate')); return isFinite(r) && r > -50 && r <= 50 ? r : null; })(),
+  // User-entered extra yearly growth rate (%) plotted alongside the preset lines; null = none.
+  // (a yearly %; a value saved when it was a monthly % is converted, once)
+  nwCustomRate:             (function() {
+    var r = parseFloat(localStorage.getItem('nw-custom-rate'));
+    try {
+      if (isFinite(r) && localStorage.getItem('nw-custom-rate-unit') !== 'annual') { r = Math.round((Math.pow(1 + r / 100, 12) - 1) * 10000) / 100; localStorage.setItem('nw-custom-rate', String(r)); }
+      localStorage.setItem('nw-custom-rate-unit', 'annual');
+    } catch (e) {}
+    return isFinite(r) && r > -90 && r <= 500 ? r : null;
+  })(),
   // Preview growth model: 'percent' (monthly compounding, default) or 'amount' (a monthly $ increase
   // that itself rises by a fixed amount each year). Amount mode: starting $/mo and a custom step.
   nwGrowthModel:            localStorage.getItem('nw-growth-model') === 'amount' ? 'amount' : 'percent',
@@ -10668,12 +10676,13 @@ function nwApplyRetirement(vals, horizon) {
 var NW_AMT_STEP = 200;   // Amount model's centre: the monthly increase rises by this each year (+/- 50 / 100)
 function computeNwOutlookSeries(startNw, targetPct, horizon) {
   if (state.nwGrowthModel === 'amount') return computeNwAmountSeries(startNw, horizon);
+  // targetPct is the yearly target; the lines are 5 and 10 points either side of it (yearly rates, compounded monthly)
   var rateDefs = [
-    { pct: targetPct + 0.5,  color: '#2e7d32' },
-    { pct: targetPct + 0.25, color: '#66bb6a' },
-    { pct: targetPct,        color: '#1565c0' },
-    { pct: targetPct - 0.25, color: '#f9a825' },
-    { pct: targetPct - 0.5,  color: '#e65100' }
+    { pct: targetPct + 10, color: '#2e7d32' },
+    { pct: targetPct + 5,  color: '#66bb6a' },
+    { pct: targetPct,      color: '#1565c0' },
+    { pct: targetPct - 5,  color: '#f9a825' },
+    { pct: targetPct - 10, color: '#e65100' }
   ];
   // The user's own rate, when it isn't already one of the preset lines.
   var cr = state.nwCustomRate;
@@ -10685,14 +10694,14 @@ function computeNwOutlookSeries(startNw, targetPct, horizon) {
   return rateDefs.map(function(rd) {
     var vals = [startNw];
     var v = startNw;
-    var mult = 1 + rd.pct / 100;
+    var monthlyPct = nwMonthlyOfAnnual(rd.pct), mult = 1 + monthlyPct / 100;
     for (var m = 1; m <= totalMonths; m++) {
       v *= mult;
       if (m % stepMonths === 0) vals.push(v);
     }
     vals = nwApplyRetirement(vals, horizon);
     var pctLbl = Math.round(rd.pct * 100) / 100;
-    return { pct: rd.pct, color: rd.color, custom: !!rd.custom, label: pctLbl + '% / month', vals: vals, deplIdx: vals.deplIdx };
+    return { pct: rd.pct, monthlyPct: monthlyPct, color: rd.color, custom: !!rd.custom, label: pctLbl + '% / year', vals: vals, deplIdx: vals.deplIdx };
   });
 }
 
@@ -10783,12 +10792,12 @@ function renderNwOutlook(startNw, horizon) {
   var wrap = document.getElementById('nw-outlook-wrap');
   if (!wrap) return;
 
-  var targetPct = getNwDeltaTargetPct();
+  var targetPct = getNwDeltaTargetAnnual();       // yearly
   var isAmt = state.nwGrowthModel === 'amount';
   if ((!isAmt && targetPct === null) || !(startNw > 0)) {
     wrap.innerHTML = '<div id="nw-outlook-hdr"><div></div>' + nwOutlookCtrlsHtml(false, true) + '</div>'
       + '<div id="nw-outlook-empty">' + (!isAmt && targetPct === null
-      ? 'Configure a Config.csv row with Metric = "Net Worth Delta" (Amount = target %/month) to see the outlook.'
+      ? 'Set a Net Worth Delta target (a yearly %, e.g. 20) under Settings \u2192 Manage Tags & Account Usage to see the outlook.'
       : 'Net worth must be positive to project an outlook.') + '</div>';
     wireNwGrowthToggle(wrap);
     nwOutlookChartState = null;
@@ -10825,8 +10834,8 @@ function renderNwOutlook(startNw, horizon) {
     + (isAmt
       ? '+$<input type="number" id="nw-custom-rate" min="0" step="any" inputmode="decimal" placeholder="#" aria-label="Custom yearly step in dollars per month" '
         + 'title="Add your own yearly rise in the monthly increase ($/mo) to compare"> / mo each year</span>'
-      : '<input type="number" id="nw-custom-rate" step="any" inputmode="decimal" placeholder="#" aria-label="Custom monthly growth rate" '
-        + 'title="Add your own monthly growth rate (%) to compare"> % / month</span>');
+      : '<input type="number" id="nw-custom-rate" step="any" inputmode="decimal" placeholder="#" aria-label="Custom yearly growth rate" '
+        + 'title="Add your own yearly growth rate (%) to compare"> % / year</span>');
 
   nwOutlookChartState = { series: series, horizon: horizon, startYear: startYear, startMonth: startMonth,
                            startAge: startAge, canvasId: 'nw-outlook-canvas', axis: state.nwOutlookAxis,
@@ -10838,7 +10847,7 @@ function renderNwOutlook(startNw, horizon) {
   rateEl.value = curCustom !== null ? curCustom : '';
   rateEl.addEventListener('input', function() {
     var v = parseFloat(this.value);
-    var ok = isFinite(v) && (isAmt ? (v >= 0 && v <= 1e5) : (v > -50 && v <= 50));
+    var ok = isFinite(v) && (isAmt ? (v >= 0 && v <= 1e5) : (v > -90 && v <= 500));
     this.classList.toggle('invalid', this.value !== '' && !ok);
     var nv;
     if (ok) nv = v;
@@ -11290,7 +11299,7 @@ function showNwOutlookTooltip(clientX, clientY, yearIdx, s) {
     if (!retired) {
       var grow = state.nwGrowthModel === 'amount'
         ? state.nwAmtStart + yearsElapsed * ser.pct
-        : ser.vals[yearIdx] * ser.pct / 100;
+        : ser.vals[yearIdx] * ser.monthlyPct / 100;
       pullTxt = ' (+' + fmtNwOutlookY(grow).replace(/K$/, 'k') + '/mo)';
     }
     if (pullOn) {
@@ -16078,6 +16087,11 @@ function drawLwChart(keys, assetVals, debtVals, netVals, hoveredIdx, canvasId, a
   if (canvasId === 'nw-canvas') nwChartState = chartState; else lwChartState = chartState;
 }
 
+// The Net Worth Delta target is entered as a yearly % (e.g. 20) and kept as the compounded monthly % (1.53), so a Config row written
+// the old way (Amount = monthly %) keeps working. Each month builds on the one before: 1.5% a month is 19.56% a year.
+function nwAnnualOfMonthly(m) { return (Math.pow(1 + m / 100, 12) - 1) * 100; }
+function nwMonthlyOfAnnual(a) { return (Math.pow(1 + a / 100, 1 / 12) - 1) * 100; }
+function nwTrimPct(x, dp) { return String(+x.toFixed(dp === undefined ? 2 : dp)); }
 // Config row with Metric = "Net Worth Delta": a % increase expected month over month.
 function getNwDeltaTargetPct() {
   for (var i = 0; i < (state.catConfig || []).length; i++) {
@@ -16085,6 +16099,12 @@ function getNwDeltaTargetPct() {
     if (/^net worth delta$/i.test(c.usedFor || '') && c.amount !== null) return c.amount;
   }
   return null;
+}
+
+// The same target as a yearly %, or null.
+function getNwDeltaTargetAnnual() {
+  var m = getNwDeltaTargetPct();
+  return m === null ? null : nwAnnualOfMonthly(m);
 }
 
 // Config row with Metric = "Birth Year" (Amount = the year, e.g. 1993): when present, the
@@ -16355,8 +16375,14 @@ var USAGE_TARGET_META = {
   'credit float':       { unit: '$',    ph: '5000', max: 12, hint: 'The credit float line on the Liquid Balances chart.' },
   'net liquid minimum': { unit: '$',    ph: '13000', max: 12, hint: 'The minimum line on the Liquid Balances chart.' },
   'net liquid':         { unit: '$',    ph: '18000', max: 12, hint: 'The target line on the Liquid Balances chart.' },
-  'net worth delta':    { unit: '%',    ph: '1.5',  max: 8,  hint: 'Expected monthly growth in net worth, for the Net Worth table and Preview.' }
+  'net worth delta':    { unit: '% a year', ph: '20', max: 8, hint: 'Expected yearly growth in net worth (e.g. 20). The Net Worth table shows each month\u2019s compounded share of it (20% a year is 1.53% a month), and Preview plots it.' }
 };
+// Net Worth Delta is shown and typed as a yearly %, and stored as its compounded monthly %.
+function umIsNwDelta(r) { return r.type === 'Target' && /^net worth delta$/i.test(String(r.metric || '').trim()); }
+function umTargetShown(r) {
+  if (umIsNwDelta(r) && /^-?\d+(\.\d+)?$/.test(String(r.amount == null ? '' : r.amount).trim())) return nwTrimPct(nwAnnualOfMonthly(parseFloat(r.amount)));
+  return umNum(r.amount);
+}
 function usageTargetMeta(metric) { return USAGE_TARGET_META[String(metric || '').trim().toLowerCase()] || { unit: '', ph: '', max: 12, hint: '' }; }
 function umNum(v) { return String(v == null ? '' : v).replace(/^(-?\d+)\.0+$/, '$1'); }   // 5000.0 reads as 5000
 // Keys of a kind this popover manages that the sheet still has but the database doesn't (e.g. added to the popover later).
@@ -16513,7 +16539,7 @@ function renderUsageModal() {
           h += '<select class="um-in" data-key="' + escAttr(r._key) + '" data-f="text">' + umCategoryOptions(ch, r.text) + '</select>';
         } else if (r.type === 'Target') {
           var tm = usageTargetMeta(r.metric);
-          h += '<input type="text" class="um-in um-amt" inputmode="decimal" maxlength="' + tm.max + '" data-key="' + escAttr(r._key) + '" data-f="amount" value="' + escAttr(umNum(r.amount)) + '" placeholder="e.g. ' + escAttr(tm.ph) + '" aria-label="' + escAttr(r.metric) + '">'
+          h += '<input type="text" class="um-in um-amt" inputmode="decimal" maxlength="' + tm.max + '" data-key="' + escAttr(r._key) + '" data-f="amount" value="' + escAttr(umTargetShown(r)) + '" placeholder="e.g. ' + escAttr(tm.ph) + '" aria-label="' + escAttr(r.metric) + '">'
             + (tm.unit ? ' <span class="um-unit">' + escHtml(tm.unit) + '</span>' : '')
             + (tm.hint ? '<div class="um-hint">' + escHtml(tm.hint) + '</div>' : '');
         } else {
@@ -16840,6 +16866,10 @@ function wireUsageModal() {
     } else {
       var f = el.getAttribute('data-f');
       if (f === 'payee') row.track_against = el.value.trim() ? 'Payee = "' + el.value.trim() + '"' : '';
+      else if (f === 'amount' && umIsNwDelta(row)) {
+        var typed = el.value.trim();
+        row.amount = /^-?\d+(\.\d+)?$/.test(typed) && parseFloat(typed) > -100 ? String(+nwMonthlyOfAnnual(parseFloat(typed)).toFixed(6)) : el.value;
+      }
       else row[f] = f === 'text' && row.type === 'Tag' ? el.value.trim() : el.value;
     }
     var dirty = usageHasChanges();
@@ -18182,7 +18212,7 @@ function renderLwTable(keys, netVals, targetId, netAt) {
   // netAt (Net Worth only): the figure for any month, so each row can be annualized from the 12 months ending at it
   var annKeys = netAt ? lwAllKeys() : null;
   var h = '<thead><tr><th>Month</th><th>' + lwColLabel + '</th><th>Monthly Change</th>' + (netAt ? '<th>Annualized</th>' : '')
-        + (nwDeltaPct !== null ? '<th>Net Worth Delta</th>' : '') + '</tr></thead><tbody>';
+        + (nwDeltaPct !== null ? '<th title="The yearly target, and below it each month\u2019s compounded share of it">Net Worth Delta <span style="font-weight:400;color:#888">\u00B7 ' + nwTrimPct(nwAnnualOfMonthly(nwDeltaPct)) + '%/yr</span></th>' : '') + '</tr></thead><tbody>';
   for (var i = keys.length - 1; i >= 0; i--) {
     var nw      = netVals[i];
     var nwStr   = (nw < 0 ? '-' : '') + fmtAbs(nw);
@@ -18207,7 +18237,7 @@ function renderLwTable(keys, netVals, targetId, netAt) {
         var metTarget  = ch >= target;
         var deltaColor = metTarget ? '#2e7d32' : '#d97706';
         deltaStr = '<span style="color:' + deltaColor + '">' + targetSign + fmtAbs(target)
-                 + ' (' + targetSign + nwDeltaPct.toFixed(1) + '%)</span>';
+                 + ' (' + targetSign + nwTrimPct(nwDeltaPct) + '%)</span>';
       }
     }
     var annTd = '';
