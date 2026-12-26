@@ -25,7 +25,8 @@ let patches = [];
   await page.addInitScript(() => { if (!sessionStorage.getItem('s')) { localStorage.setItem('ynab-api-key', 'tok'); localStorage.setItem('ynab-budget-id', 'bbbbbbbb-1111-2222-3333-444444444444'); sessionStorage.setItem('s', '1'); } });
   await page.goto('http://localhost:8791/'); await page.waitForTimeout(900);
   await page.evaluate(() => switchTab('runway')); await page.waitForTimeout(600);
-  const yrs = d => ((new Date(d).getTime() - Date.now()) / (365.25 * 86400000)).toFixed(1) + 'y';
+  // the page's clock is pinned (tests/lib.js), so the expected years are worked out from the same day
+  const yrs = d => ((new Date(d).getTime() - Date.UTC(2026, 11, 4, 12, 0, 0)) / (365.25 * 86400000)).toFixed(1) + 'y';
   const pills = () => page.evaluate(() => [...document.querySelectorAll('.runway-date-pill')].map(p => ({ t: p.textContent, title: p.title, empty: p.classList.contains('rw-pill-empty') })));
   let p = await pills();
   ok('read mode: one orange pill with years, hover shows the date', p.length === 1 && p[0].t === yrs('2030-06-01') && /Target date: Jun 1, 2030/.test(p[0].title), JSON.stringify(p));
