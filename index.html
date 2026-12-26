@@ -2453,7 +2453,7 @@ html.rw-col-dragging .runway-rowdrop { display: block; }
               <label class="ios-toggle-wrap">
                 <input type="checkbox" id="shade-toggle">
                 <span class="ios-toggle-track"><span class="ios-toggle-thumb"></span></span>
-                Row Shading
+                Cell Shading
               </label>
             </div>
             <div class="settings-row">
@@ -2461,6 +2461,13 @@ html.rw-col-dragging .runway-rowdrop { display: block; }
                 <input type="checkbox" id="total-exp-toggle">
                 <span class="ios-toggle-track"><span class="ios-toggle-thumb"></span></span>
                 Total Expenses
+              </label>
+            </div>
+            <div class="settings-row">
+              <label class="ios-toggle-wrap">
+                <input type="checkbox" id="show-actionable-toggle">
+                <span class="ios-toggle-track"><span class="ios-toggle-thumb"></span></span>
+                Show Actionable Income
               </label>
             </div>
             <div class="settings-row">
@@ -3326,6 +3333,7 @@ var state = {
   rowShading:          localStorage.getItem('row-shading') !== '0',
   catSortMode:         localStorage.getItem('cat-sort') || 'avg',
   showTotalExp:        localStorage.getItem('show-total-exp') !== '0',
+  showActionable:      localStorage.getItem('show-actionable') === '1',      // the Actionable Income row: off unless asked for
   showRecovTrend:      localStorage.getItem('show-recov-trend') === '1',
   excludeUnknownIncome: localStorage.getItem('cf-exclude-unknown-income') !== '0',
   includeTitheCheck:    localStorage.getItem('cf-include-tithe-check') !== '0',
@@ -5382,7 +5390,7 @@ function updateCfSectionLabel() {
   document.body.classList.toggle('cf-header-stuck', wrapTop <= 0);
   var cut  = Math.max(0, wrapTop) + (head ? head.offsetHeight : 0) + 1;
   var rows = wrap.querySelectorAll('tr.sec-hdr');
-  var cur  = 'Income', col = '#2e7d32';
+  var cur  = 'Summary', col = '#000';
   for (var i = 0; i < rows.length; i++) {
     if (rows[i].getBoundingClientRect().top <= cut && rows[i].cells.length) {
       cur = (rows[i].cells[0].textContent || '').trim() || cur;
@@ -5708,11 +5716,14 @@ function renderTable(opts) {
   var html = '';
 
   // Header
-  html += '<thead><tr><th id="cf-section-label" style="font-size:14px;font-weight:700;color:#2e7d32;padding-top:6px;padding-bottom:5px;text-align:left">Income</th>';
+  // The header's first cell names the section in view: Summary at the top of the table (it holds that section's heading), then
+  // whichever heading has scrolled past it (see updateCfSectionLabel)
+  html += '<thead><tr><th id="cf-section-label" style="font-size:14px;font-weight:700;color:#000;padding-top:6px;padding-bottom:5px;text-align:left">Summary</th>';
   for (var hi = 0; hi < keys.length; hi++) html += '<th>' + keyLabel(keys[hi]) + '</th>';
   html += '<th class="avg-th">AVERAGE</th></tr></thead>';
 
   html += '<tbody>';
+  var tbodyAt = html.length, topHtml = '';           // the Summary section is built further down, and put here
   if (d.incomePayeePivot) {
     var payeeTotals = {};
     for (var pki = 0; pki < keys.length; pki++) {
@@ -5812,7 +5823,7 @@ function renderTable(opts) {
 
   // Base Operations — first in Expense section
   SG.base.forEach(function(g) { html += cfGroupBlock(g, { section: 'base' }); });
-  html += '<tr class="total-row"><td>Actionable Income</td>' + valCells(actionableVals, avgActionable, false) + '</tr>';
+  if (state.showActionable) html += '<tr class="total-row"><td>Actionable Income</td>' + valCells(actionableVals, avgActionable, false) + '</tr>';
 
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
 
@@ -5899,9 +5910,9 @@ function renderTable(opts) {
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="total-row"><td>Ready to Assign (Liquid Balances)</td>' + valCells(readyVals, avgReady, false) + '</tr>';      // laid out like the Decided Expenses row
 
-  // ---- Summary ----
-  html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
-  html += '<tr class="sec-hdr sec-summary"><td>Summary</td>' + emptyCells() + '</tr>';
+  // ---- Summary: Net Retained, Flexible Cash Flow, the Reconciliation and Last Month Liquid Balances. Built here, where everything it
+  // draws on is worked out, but it is the top of the table: it goes in right after the header (see topHtml below). ----
+  var mainHtml = html; html = '';
   html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
   // what it is made of: the groups under Operating Margin (shown as the amounts put away, so the rows add up) plus After Growth
   SG.net.forEach(function(g) { html += cfGroupBlock(g, { section: 'net', positive: true }); });
@@ -6270,6 +6281,9 @@ function renderTable(opts) {
     html += '<tr class="data-row"><td>Last Month Liquid Balances</td>' + valCells(lwPrevVals, mean(lwPrevVals), false, '') + '</tr>';
   }
 
+  topHtml = html + '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>' + '<tr class="sec-hdr sec-income"><td>Income</td>' + emptyCells() + '</tr>';
+  html = mainHtml;
+
   // Remaining untracked groups
   var otherGrpWithData = Object.keys(otherGrpPivot).sort().filter(function(g) {
     return otherGrpHasData(g);
@@ -6282,7 +6296,7 @@ function renderTable(opts) {
     }
   }
 
-  html += '</tbody>';
+  html = html.slice(0, tbodyAt) + topHtml + html.slice(tbodyAt) + '</tbody>';
 
   document.getElementById(tableId).innerHTML = html;
   document.getElementById(tableId).parentNode.style.setProperty('--cf-months', String(keys.length));
@@ -18324,6 +18338,8 @@ function showReport() {
   if (catSortToggle) catSortToggle.checked = state.catSortMode === 'avg';
   var totalExpToggle = document.getElementById('total-exp-toggle');
   if (totalExpToggle) totalExpToggle.checked = state.showTotalExp;
+  var showActionableToggle = document.getElementById('show-actionable-toggle');
+  if (showActionableToggle) showActionableToggle.checked = state.showActionable;
   var titheCheckToggle = document.getElementById('cf-include-tithe-check');
   if (titheCheckToggle) titheCheckToggle.checked = state.includeTitheCheck;
   populateRangeFilter();
@@ -18575,6 +18591,13 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('total-exp-toggle').addEventListener('change', function() {
     state.showTotalExp = this.checked;
     localStorage.setItem('show-total-exp', state.showTotalExp ? '1' : '0');
+    renderTable();
+  });
+
+  // Actionable Income row toggle
+  document.getElementById('show-actionable-toggle').addEventListener('change', function() {
+    state.showActionable = this.checked;
+    localStorage.setItem('show-actionable', state.showActionable ? '1' : '0');
     renderTable();
   });
 

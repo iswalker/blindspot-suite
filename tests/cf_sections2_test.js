@@ -33,12 +33,12 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     const d = Object.assign({}, state.data || {}, { allKeys: keys, incomeAcctPivot: {}, incomePayeePivot: null, groupPivot: gp, catPivot: cp, activeCats: ac, reconTxns: {}, regTxns: {}, pendingTxns: [], catIdAllTxns: {}, otherGroupPivot: ogp, otherCatPivot: ocp, otherActiveCats: oac });
     keys.forEach(k => { d.incomeAcctPivot[k] = { Checking: 10000 }; });
     state.data = d; state.selectedAccounts = { Checking: true }; state.fromKey = keys[0]; state.toKey = keys[1];
-    state.expanded = {}; state.showTotalExp = true;
+    state.expanded = {}; state.showTotalExp = true; state.showActionable = true;
     renderTable();
     const rows = [...document.querySelectorAll('#main-table tbody tr')].filter(r => !r.classList.contains('cat-row'));
     const labels = rows.map(r => r.cells[0].textContent.replace(/\s+/g, ' ').trim());
     const num = (label) => { const i = labels.findIndex(l => l.replace(/^[▶▼] /, '') === label); if (i < 0) return null; const t = rows[i].cells[1].textContent.replace(/\s+/g, ' ').replace(/\([^)]*%\)/g, '').trim(); const m = t.match(/(-?)\$([\d,]+(?:\.\d+)?)/); return m ? (m[1] ? -1 : 1) * parseFloat(m[2].replace(/,/g, '')) : null; };
-    const at = (label) => labels.findIndex(l => l.replace(/^[▶▼] /, '') === label);
+    const at = (label) => labels.map(l => l.replace(/^[▶▼] /, '')).lastIndexOf(label);      // the main body: the Summary at the top repeats some rows
     return { labels: labels.map(l => l.replace(/^[▶▼] /, '')), remaining: num('Remaining Income'), actionable: num('Actionable Income'), decided: num('Decided Expenses'), gross: num('Gross Margin'), net: num('Operating Margin'), liquid: num('Free Cash Flow - Before Growth'), after: num('Free Cash Flow - After Growth'), ready: num('Ready to Assign (Liquid Balances)'), at: { stock: at('Stock-Ups'), daily: at('Daily Flow'), grossHdr: at('Gross Margin'), netHdr: at('Operating Margin'), liqHdr: at('Free Cash Flow - Before Growth'), afterHdr: at('Free Cash Flow - After Growth'), readyHdr: at('Ready to Assign (Liquid Balances)'), distHdr: at('Distribution'), remain: at('Remaining Income'), decHdr: at('Decided Expenses'), act: at('Actionable Income'), untr: at('Untracked'), total: at('Total Expenses') }, eg: EXPENSE_GROUPS.slice() };
   }, [placements, withPool]);
 
