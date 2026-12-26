@@ -169,6 +169,22 @@ body {
 .ec-seg button:active { background: #e6e6e6; }
 .ec-seg button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 #expand-all-btn, #collapse-all-btn { padding: 6px 14px; font-size: 14px; }
+/* Cash Flow's median Flexible Cash Flow cards, to the right of Expand / Collapse All */
+#margin-range-wrap { flex: 1 1 auto; }
+#margin-range-wrap .ec-seg { margin-left: 0 !important; }
+#cf-cards { display: flex; gap: 10px; margin-left: auto; }
+#cf-cards:empty { display: none; }
+#cf-cards .home-metric-card { padding: 6px 14px; min-width: 190px; }
+#cf-cards .home-metric-value { font-size: 20px; }
+#cf-cards .home-metric-value.neg { color: #c62828; }
+@media (max-width: 820px) {
+  #margin-range-wrap { flex-wrap: wrap; }
+  #cf-cards { flex: 1 1 100%; margin-left: 0; gap: 6px; }
+  #cf-cards .home-metric-card { flex: 1 1 0; min-width: 0; padding: 6px 8px; }
+  #cf-cards .home-metric-label { font-size: 10px; letter-spacing: .03em; }
+  #cf-cards .home-metric-sub { font-size: 10px; }
+  #cf-cards .home-metric-value { font-size: 18px; }
+}
 #gdrive-picker-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; }
 #gdrive-picker-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
 #gdrive-picker-panel {
@@ -2546,6 +2562,7 @@ html.rw-col-dragging .runway-rowdrop { display: block; }
           <button id="expand-all-btn">Expand All</button>
           <button id="collapse-all-btn">Collapse All</button>
         </div>
+        <div id="cf-cards"></div>
       </div>
     </div>
     <div class="scroll-wrap">
@@ -5456,19 +5473,44 @@ function remeasureCashFlowColumns() {
   layoutCashFlowColumns();
 }
 
+// Top-right of the Cash Flow tab: the median month's Flexible Cash Flow this calendar year (January to the current month) and last
+// calendar year (left out when the budget has no months then). Worked out from every month of the year, not the filtered range, so the
+// cards do not change with it; the account filter and the income setting do apply, as for the table.
+function cfRenderCards() {
+  var el = document.getElementById('cf-cards');
+  if (!el) return;
+  var d = state.data, html = '';
+  if (d && d.allKeys && d.allKeys.length) {
+    var now = new Date(), thisYear = now.getFullYear(), curKey = dtKey(now);
+    [thisYear, thisYear - 1].forEach(function(yr) {
+      var ks = d.allKeys.filter(function(k) { return k.slice(0, 4) === String(yr) && k <= curKey; });
+      if (!ks.length) return;
+      var vals = renderTable({ computeOnly: true, keys: ks }).flexibleVals.slice().sort(function(a, b) { return a - b; });
+      var mid = Math.floor(vals.length / 2), med = vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
+      html += '<div class="home-metric-card" style="cursor:default" title="The median of each month\u2019s Flexible Cash Flow in ' + yr + ', ' + keyLabel(ks[0]) + ' to ' + keyLabel(ks[ks.length - 1])
+        + '. Every month of the year counts, whatever date range is chosen.">'
+        + '<div class="home-metric-label">Median Flexible Cash Flow</div>'
+        + '<div class="home-metric-sub">' + yr + ' \u00B7 per month (' + ks.length + ' mo)</div>'
+        + '<div class="home-metric-value' + (med < 0 ? ' neg' : '') + '">' + asFmtWhole(med) + '</div></div>';
+    });
+  }
+  el.innerHTML = html;
+}
+
 function renderTable(opts) {
   opts = opts || {};
   var acctSel = opts.acctMap || state.selectedAccounts;
   var tableId = opts.tableId || 'main-table';
-  if (!opts.tableId) closeDetailPane();
+  if (!opts.tableId && !opts.computeOnly) closeDetailPane();
   var d = state.data;
   var keys = opts.keys || d.allKeys.filter(function(k) { return k >= state.fromKey && k <= state.toKey; });
-  cfSparklineKeys = keys;
+  if (!opts.computeOnly) cfSparklineKeys = keys;
 
   if (keys.length === 0) {
     document.getElementById(tableId).innerHTML =
       '<thead><tr><th>No data in range</th></tr></thead><tbody></tbody>';
     document.getElementById(tableId).parentNode.style.removeProperty('--cf-months');
+    if (tableId === 'main-table' && !opts.computeOnly) cfRenderCards();      // the cards do not depend on the range
     return;
   }
 
@@ -5629,6 +5671,7 @@ function renderTable(opts) {
   var avgFlexible  = mean(flexibleVals);
   var retainedVals = keys.map(function(_, idx) { return nlsVals[idx] + afterGrowthVals[idx]; });
   var avgRetained  = mean(retainedVals);
+  if (opts.computeOnly) return { keys: keys, flexibleVals: flexibleVals };      // just the figures, for the cards (cfRenderCards)
 
   // Helper: generate value cells
   // type: 'income' | 'group' | 'cat' | 'total-exp' | '' (non-clickable)
@@ -5740,7 +5783,7 @@ function renderTable(opts) {
     for (var pkz in payeeTotals) { if (!payeeTotals[pkz]) delete payeeTotals[pkz]; }
     var payeeList = Object.keys(payeeTotals).sort(function(a, b) { return payeeTotals[b] - payeeTotals[a]; });
     var otherVals = keys.map(function() { return 0; });
-    var otherPayees = [];
+    var otherPayees = [], incomeRows = [];      // the payee rows (and the roll-up) are shown only when there are several
     cfIncomePayeeRefs = [];
     for (var pyi = 0; pyi < payeeList.length; pyi++) {
       var pyname = payeeList[pyi];
@@ -5755,14 +5798,16 @@ function renderTable(opts) {
         continue;
       }
       cfIncomePayeeRefs.push({ label: pyname, payees: [pyname] });
-      html += '<tr class="data-row"><td>' + escAttr(pyname) + '</td>'
-            + valCells(pyvals, mean(pyvals), false, 'income-payee', cfIncomePayeeRefs.length - 1) + '</tr>';
+      incomeRows.push('<tr class="data-row"><td>' + escAttr(pyname) + '</td>'
+            + valCells(pyvals, mean(pyvals), false, 'income-payee', cfIncomePayeeRefs.length - 1) + '</tr>');
     }
     if (Math.max.apply(null, otherVals) > 0) {
       cfIncomePayeeRefs.push({ label: 'Other', payees: otherPayees });
-      html += '<tr class="data-row"><td>Other</td>'
-            + valCells(otherVals, mean(otherVals), false, 'income-payee', cfIncomePayeeRefs.length - 1) + '</tr>';
+      incomeRows.push('<tr class="data-row"><td>Other</td>'
+            + valCells(otherVals, mean(otherVals), false, 'income-payee', cfIncomePayeeRefs.length - 1) + '</tr>');
     }
+    // One payee in the range is just the Total Income row again, so it is left out
+    if (incomeRows.length > 1) html += incomeRows.join('');
   } else {
     html += '<tr class="data-row"><td>All Income Sources</td>' + valCells(incomeVals, avgIncome, false, 'income') + '</tr>';
   }
@@ -6300,7 +6345,7 @@ function renderTable(opts) {
 
   document.getElementById(tableId).innerHTML = html;
   document.getElementById(tableId).parentNode.style.setProperty('--cf-months', String(keys.length));
-  if (tableId === 'main-table') remeasureCashFlowColumns();
+  if (tableId === 'main-table') { cfRenderCards(); remeasureCashFlowColumns(); }
   updateCfSectionLabel();
 }
 
