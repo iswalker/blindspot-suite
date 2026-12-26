@@ -30,7 +30,7 @@ const VW = parseInt(process.env.VW || '1400', 10);
     state.expanded['Non-Liquid Savings'] = true;
     renderTable();
     const rows = [...document.querySelectorAll('#main-table tbody tr')];
-    const find = (label) => rows.filter(r => r.cells[0].textContent.trim().endsWith(label)).pop();      // the main body: the Summary at the top repeats some rows
+    const find = (label) => rows.filter(r => !r.classList.contains('recon-cat-row') && !r.hasAttribute('data-recon-toggle') && r.cells[0].textContent.trim().endsWith(label)).pop();      // the main body: the Summary at the top repeats some rows
     const cells = (r) => r ? [...r.cells].slice(1).map(c => c.textContent.replace(/\s+/g, ' ').trim()) : null;
     const tips = (r) => r ? [...r.querySelectorAll('.pct-lbl')].map(x => x.getAttribute('title')) : null;
     return { grp: cells(find('Non-Liquid Savings')), roth: cells(find('Roth IRA')), house: cells(find('House Fund')), rothTips: tips(find('Roth IRA')), net: cells(find('Net Margin')) };

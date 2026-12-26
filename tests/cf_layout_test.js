@@ -47,7 +47,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   ok('switching it off removes the row again', labels.indexOf('Actionable Income') === -1 && await page.evaluate(() => localStorage.getItem('show-actionable') === '0'));
 
   // Summary is the top of the report
-  ok('Summary is first: Net Retained is the first row and the Income section starts after the Summary (Reconciliation and Last Month Liquid Balances come before Total Income)', labels[0] === 'Net Retained' && labels.indexOf('Reconciliation') > labels.indexOf('Flexible Cash Flow') && labels.indexOf('Income') > labels.indexOf('Reconciliation') && labels.indexOf('Total Income') > labels.indexOf('Income') && labels.indexOf('Margin') > labels.indexOf('Total Income'), labels.join('|'));
+  ok('Summary is first: Net Retained is the first row and the Income section starts after it; the Reconciliation stays at the bottom, after the Margin section', labels[0] === 'Net Retained' && labels.indexOf('Income') > labels.indexOf('Flexible Cash Flow') && labels.indexOf('Total Income') > labels.indexOf('Income') && labels.indexOf('Margin') > labels.indexOf('Total Income') && labels.indexOf('Reconciliation') > labels.indexOf('Margin') && labels.indexOf('Last Month Liquid Balances') > labels.indexOf('Reconciliation'), labels.join('|'));
   const lbl = () => page.evaluate(() => { const l = document.getElementById('cf-section-label'); return { t: l.textContent, c: l.style.color }; });
   let l0 = await lbl();
   ok('at the top the pinned header says Summary, in black', l0.t === 'Summary' && /^(#000|rgb\(0, 0, 0\))$/.test(l0.c), JSON.stringify(l0));

@@ -30,7 +30,7 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
     state.data = d; state.selectedAccounts = { Checking: true }; state.expanded = {}; state.excludeUnknownIncome = false;
     state.fromKey = opts.from || '2026-10'; state.toKey = opts.to || '2026-12';
     switchTab('margin'); renderTable();
-    const cards = [...document.querySelectorAll('#cf-cards .home-metric-card')].map(c => [c.querySelector('.home-metric-sub').textContent, c.querySelector('.home-metric-value').textContent, c.querySelector('.home-metric-value').className]);
+    const cards = [...document.querySelectorAll('#cf-cards .home-metric-card')].map(c => [c.querySelector('.home-metric-label').textContent, c.querySelector('.home-metric-value').textContent, c.querySelector('.home-metric-value').className, !!c.querySelector('.home-metric-sub'), getComputedStyle(c.querySelector('.cf-card-sfx')).color, c.getBoundingClientRect().height]);
     const rows = [...document.querySelectorAll('#main-table tbody tr')].map(r => r.cells[0].textContent.replace(/\s+/g, ' ').trim());
     const iInc = rows.indexOf('Income'), iTot = rows.indexOf('Total Income');
     return { cards, income: rows.slice(iInc + 1, iTot + 1), pos: (() => { const e = document.getElementById('expand-all-btn').getBoundingClientRect(), c = document.getElementById('cf-cards').getBoundingClientRect(), p = document.getElementById('margin-panel').getBoundingClientRect(); return { cardsRightOfButtons: c.left >= e.right - 1 && Math.abs(c.top - e.top) < 40, atRight: p.right - c.right < 60 }; })() };
@@ -41,15 +41,16 @@ const srv = http.createServer((q, r) => { if (q.url.startsWith('/logo')) { r.sta
   // 2026 = months 12..23 (current month 2026-12 is the 24th): median of 12 values = average of the 6th and 7th
   const med2026 = (flex(17) + flex(18)) / 2, med2025 = (flex(5) + flex(6)) / 2;
   console.log(JSON.stringify(o));
-  ok('two cards: this year\'s and last year\'s median monthly Flexible Cash Flow', o.cards.length === 2 && o.cards[0][1] === dollars(med2026) && o.cards[1][1] === dollars(med2025), JSON.stringify(o.cards));
-  ok('each says its year and how many months it covers', /^2026 · per month \(12 mo\)$/.test(o.cards[0][0]) && /^2025 · per month \(12 mo\)$/.test(o.cards[1][0]), JSON.stringify(o.cards.map(c => c[0])));
+  ok('two cards: this year\'s and last year\'s median monthly Flexible Cash Flow', o.cards.length === 2 && o.cards[0][1] === dollars(med2026) + '/mo (median)' && o.cards[1][1] === dollars(med2025) + '/mo (median)', JSON.stringify(o.cards));
+  ok('each is titled with its year, and has no subtext (a shorter card)', o.cards[0][0] === '2026 Flexible Cash Flow' && o.cards[1][0] === '2025 Flexible Cash Flow' && o.cards.every(c => c[3] === false && c[5] < 70), JSON.stringify(o.cards));
+  ok('the figure is the big green text with a small grey "/mo (median)" after it', o.cards.every(c => /^rgb\(13[0-9], 13[0-9], 13[0-9]\)$/.test(c[4])) && /^\$[\d,]+\/mo \(median\)$/.test(o.cards[0][1]), JSON.stringify(o.cards.map(c => [c[1], c[4]])));
   ok('they sit to the right of Expand / Collapse All, at the right of the page', o.pos.cardsRightOfButtons && o.pos.atRight, JSON.stringify(o.pos));
   o = await setup({ from: '2026-01', to: '2026-03' });
-  ok('the cards do not change with the date range (same figures for Jan-Mar 2026)', o.cards.length === 2 && o.cards[0][1] === dollars(med2026) && o.cards[1][1] === dollars(med2025), JSON.stringify(o.cards));
+  ok('the cards do not change with the date range (same figures for Jan-Mar 2026)', o.cards.length === 2 && o.cards[0][1] === dollars(med2026) + '/mo (median)' && o.cards[1][1] === dollars(med2025) + '/mo (median)', JSON.stringify(o.cards));
   o = await setup({ dropYear: 2025 });
-  ok('with no months last year there is no last-year card', o.cards.length === 1 && /^2026/.test(o.cards[0][0]), JSON.stringify(o.cards));
+  ok('with no months last year there is no last-year card', o.cards.length === 1 && /^2026 /.test(o.cards[0][0]), JSON.stringify(o.cards));
   o = await setup({ dropYear: 2026, from: '2025-10', to: '2025-12' });
-  ok('and the current-year card is the one left out if the budget has nothing this year', o.cards.length === 1 && /^2025/.test(o.cards[0][0]), JSON.stringify(o.cards));
+  ok('and the current-year card is the one left out if the budget has nothing this year', o.cards.length === 1 && /^2025 /.test(o.cards[0][0]), JSON.stringify(o.cards));
 
   o = await setup({ from: '2030-01', to: '2030-03' });
   ok('a range with no data shows no table, but the cards still read the budget', o.cards.length === 2, JSON.stringify(o.cards));

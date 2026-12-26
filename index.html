@@ -177,12 +177,12 @@ body {
 #cf-cards .home-metric-card { padding: 6px 14px; min-width: 190px; }
 #cf-cards .home-metric-value { font-size: 20px; }
 #cf-cards .home-metric-value.neg { color: #c62828; }
+#cf-cards .cf-card-sfx { font-size: 12px; font-weight: 400; color: #888; margin-left: 4px; white-space: nowrap; }
 @media (max-width: 820px) {
   #margin-range-wrap { flex-wrap: wrap; }
   #cf-cards { flex: 1 1 100%; margin-left: 0; gap: 6px; }
   #cf-cards .home-metric-card { flex: 1 1 0; min-width: 0; padding: 6px 8px; }
   #cf-cards .home-metric-label { font-size: 10px; letter-spacing: .03em; }
-  #cf-cards .home-metric-sub { font-size: 10px; }
   #cf-cards .home-metric-value { font-size: 18px; }
 }
 #gdrive-picker-modal { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; }
@@ -5488,10 +5488,9 @@ function cfRenderCards() {
       var vals = renderTable({ computeOnly: true, keys: ks }).flexibleVals.slice().sort(function(a, b) { return a - b; });
       var mid = Math.floor(vals.length / 2), med = vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
       html += '<div class="home-metric-card" style="cursor:default" title="The median of each month\u2019s Flexible Cash Flow in ' + yr + ', ' + keyLabel(ks[0]) + ' to ' + keyLabel(ks[ks.length - 1])
-        + '. Every month of the year counts, whatever date range is chosen.">'
-        + '<div class="home-metric-label">Median Flexible Cash Flow</div>'
-        + '<div class="home-metric-sub">' + yr + ' \u00B7 per month (' + ks.length + ' mo)</div>'
-        + '<div class="home-metric-value' + (med < 0 ? ' neg' : '') + '">' + asFmtWhole(med) + '</div></div>';
+        + ' (' + ks.length + ' month' + (ks.length === 1 ? '' : 's') + '). Every month of the year counts, whatever date range is chosen.">'
+        + '<div class="home-metric-label">' + yr + ' Flexible Cash Flow</div>'
+        + '<div class="home-metric-value' + (med < 0 ? ' neg' : '') + '">' + asFmtWhole(med) + '<span class="cf-card-sfx">/mo (median)</span></div></div>';
     });
   }
   el.innerHTML = html;
@@ -5955,8 +5954,8 @@ function renderTable(opts) {
   html += '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>';
   html += '<tr class="total-row"><td>Ready to Assign (Liquid Balances)</td>' + valCells(readyVals, avgReady, false) + '</tr>';      // laid out like the Decided Expenses row
 
-  // ---- Summary: Net Retained, Flexible Cash Flow, the Reconciliation and Last Month Liquid Balances. Built here, where everything it
-  // draws on is worked out, but it is the top of the table: it goes in right after the header (see topHtml below). ----
+  // ---- Summary: Net Retained and Flexible Cash Flow. Built here, where everything it draws on is worked out, but it is the top of the
+  // table: it goes in right after the header (see topHtml below). The Reconciliation stays down here at the bottom. ----
   var mainHtml = html; html = '';
   html += '<tr class="net-val"><td>Net Retained</td>' + netValCells(retainedVals, avgRetained, marginPctRef) + '</tr>';
   // what it is made of: the groups under Operating Margin (shown as the amounts put away, so the rows add up) plus After Growth
@@ -5969,6 +5968,8 @@ function renderTable(opts) {
   SG.gross.forEach(function(g) { html += cfGroupBlock(g, { section: 'gross' }); });
   html += '<tr class="data-row"><td><span class="grp-arrow"></span> Free Cash Flow - After Growth</td>'
         + valCells(afterGrowthVals, avgAfterGrowth, false, '', undefined, undefined, marginPctRef) + '</tr>';
+  topHtml = html + '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>' + '<tr class="sec-hdr sec-income"><td>Income</td>' + emptyCells() + '</tr>';
+  html = mainHtml;
 
   // ---- Reconciliation: bridge assignment-based Net Liquid to actual liquid balance change ----
   // Net Liquid is assignment-driven; the Liquid Balances tab is transaction-driven over a
@@ -6325,9 +6326,6 @@ function renderTable(opts) {
     });
     html += '<tr class="data-row"><td>Last Month Liquid Balances</td>' + valCells(lwPrevVals, mean(lwPrevVals), false, '') + '</tr>';
   }
-
-  topHtml = html + '<tr class="row-spacer"><td></td>' + emptyCells() + '</tr>' + '<tr class="sec-hdr sec-income"><td>Income</td>' + emptyCells() + '</tr>';
-  html = mainHtml;
 
   // Remaining untracked groups
   var otherGrpWithData = Object.keys(otherGrpPivot).sort().filter(function(g) {
