@@ -28,7 +28,7 @@ const VW = parseInt(process.env.VW || '1400', 10);
     taxRerender();
   });
   const labels = await page.evaluate(() => [...document.querySelectorAll('#tax-month-table tbody tr')].map(tr => [...tr.cells[0].childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()));
-  ok('Gross Income is the first row; Interest sits right below FICA Wages (which is right below Medical Premiums)', labels[0] === 'Gross Income' && labels.indexOf('FICA Wages') === labels.indexOf('Medical Premiums') + 1 && labels.indexOf('Interest') === labels.indexOf('FICA Wages') + 1 && labels.indexOf('Wages') === 1, labels.join('|'));
+  ok('Gross Income is the first row; Interest & Incentives sits right below FICA Wages (which is right below Medical Premiums)', labels[0] === 'Gross Income' && labels.indexOf('FICA Wages') === labels.indexOf('Medical Premiums') + 1 && labels.indexOf('Interest & Incentives') === labels.indexOf('FICA Wages') + 1 && labels.indexOf('Wages') === 1, labels.join('|'));
   const fw = await rowCells('FICA Wages');
   ok('FICA Wages months are one plain number (wages + bonus, interest not involved): $10,000, and $15,000 in the bonus month', fw.months.every((m, i) => m === (i === 5 ? '$15,000' : '$10,000')), JSON.stringify(fw.months));
   ok('FICA Wages annual is one plain $125,000 with no strike-through or (?)', fw.ann === '$125,000' && !fw.hasHelp && !fw.tips.some(x => x), fw.ann);

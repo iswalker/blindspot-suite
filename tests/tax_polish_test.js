@@ -39,7 +39,7 @@ const VW = parseInt(process.env.VW || '1400', 10);
   await page.mouse.click(5, 5);
   // 3) Gross Income hover includes capital gains
   const g = await rowOf('Gross Income');
-  ok('the Gross Income hover lists Short-Term and Long-Term Capital Gains', /Wages \+ Bonuses \+ Interest \+ Short-Term Capital Gains \+ Long-Term Capital Gains/.test(g.help) && /short-term capital gains/.test(g.help) && /long-term gains count here/.test(g.help), g.help);
+  ok('the Gross Income hover lists Short-Term and Long-Term Capital Gains', /Wages \+ Bonuses \+ Interest & Incentives \+ Short-Term Capital Gains \+ Long-Term Capital Gains/.test(g.help) && /short-term capital gains/.test(g.help) && /long-term gains count here/.test(g.help), g.help);
   // 4) bottom tables
   const bt = await page.evaluate(() => { const t = document.getElementById('tax-fed-brk').textContent, st = document.getElementById('tax-state-brk').textContent; return { fed: t, st }; });
   ok('the bottom tables say "Effective Tax Rate" and "Gross tax" (not "On gross income" / "Blended rate")', /Effective Tax Rate/.test(bt.fed) && /Gross tax/.test(bt.fed) && !/Blended rate|On gross income/.test(bt.fed + bt.st) && /Effective Tax Rate/.test(bt.st) && /Gross tax/.test(bt.st), bt.fed.slice(-220));
