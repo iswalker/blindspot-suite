@@ -27,7 +27,7 @@ const VW = parseInt(process.env.VW || '1400', 10);
   console.log('OPS', JSON.stringify(ops));
   const opOf = l => ops[l];
   ok('+ for added income, minus for adjustments, = for the result of each group',
-    opOf('Bonuses')[0] === '+' && opOf('Interest')[0] === '+' && opOf('Gross Income')[0] === '=' && opOf('FSA / HSA Contributions')[0] === '−' && opOf('Medical Premiums')[0] === '−' &&
+    opOf('Bonuses')[0] === '+' && opOf('Interest & Incentives')[0] === '+' && opOf('Gross Income')[0] === '=' && opOf('FSA / HSA Contributions')[0] === '−' && opOf('Medical Premiums')[0] === '−' &&
     opOf('Modified Adjusted Gross Income (MAGI)')[0] === '=' && ops[Object.keys(ops).find(k => k.startsWith('Student Loan Interest'))][0] === '−' && opOf('Adjusted Gross Income (AGI)')[0] === '=' && (opOf('Itemized Deduction') || opOf('Standard Deduction'))[0] === '−' &&
     opOf('Federal Taxable Income')[0] === '=' && opOf('Federal Credits')[0] === '−' && opOf('Federal Income Tax Due')[0] === '=' && opOf('FICA Total')[0] === '=' && opOf('State Income Tax Due')[0] === '=' && opOf('Total Tax')[0] === '=', JSON.stringify(ops));
   const rate = await page.evaluate(() => { const c = taxCompute(taxDoc), A = c.A; const f = (n, d) => (n / d * 100).toFixed(1).replace(/\.0$/, '') + '%'; return { fed: f(A.fedTax, A.fedTaxable), st: f(A.stTax, A.stTaxable), ss: f(c.AN.ss, c.AN.ficaWages), mc: f(c.AN.medicare, c.AN.ficaWages) }; });

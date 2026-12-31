@@ -58,7 +58,7 @@ const VW = parseInt(process.env.VW || '1400', 10);
   // ---- the table ----
   await setup({ lt: 50000, st: 1000 });
   const labels = await page.evaluate(() => [...document.querySelectorAll('#tax-month-table tbody tr')].map(tr => [...tr.cells[0].childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim()));
-  ok('Short-Term and Long-Term Capital Gains sit right under Interest, in that order', labels.indexOf('Short-Term Capital Gains') === labels.indexOf('Interest') + 1 && labels.indexOf('Long-Term Capital Gains') === labels.indexOf('Interest') + 2, labels.join('|'));
+  ok('Short-Term and Long-Term Capital Gains sit right under Interest & Incentives, in that order', labels.indexOf('Short-Term Capital Gains') === labels.indexOf('Interest & Incentives') + 1 && labels.indexOf('Long-Term Capital Gains') === labels.indexOf('Interest & Incentives') + 2, labels.join('|'));
   const sr = await rowOf('Short-Term Capital Gains'), lr = await rowOf('Long-Term Capital Gains');
   ok('both are annual entries with a + operator: the year in Est. Annual (an input), the months its read-only even shares', sr.op === '+' && lr.op === '+' && sr.ann === '$1,000' && lr.ann === '$50,000' && sr.months.every(m => m === '$83') && lr.months.every(m => m === '$4,167') && await page.evaluate(() => ['stcg', 'ltcg'].every(k => document.querySelectorAll('#tax-month-table input[data-k="' + k + '"]').length === 1 && document.querySelector('#tax-month-table input[data-k="' + k + '"]').getAttribute('data-m') === 'A')), JSON.stringify([sr, lr]));
   ok('both are tagged Annual ÷ 12', sr.chip === 'Annual ÷ 12' && lr.chip === 'Annual ÷ 12', JSON.stringify([sr.chip, lr.chip]));
